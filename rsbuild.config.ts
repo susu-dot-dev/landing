@@ -11,11 +11,20 @@ const apiBaseUrl =
   process.env.PUBLIC_API_BASE_URL ??
   (process.env.NODE_ENV === "production" ? "https://auth.susu.dev" : "");
 
+// Where a signed-in user is sent: the app. Production goes to https://app.susu.dev; dev and
+// tests go to the local app on :9894. PUBLIC_APP_URL overrides either.
+const appUrl =
+  process.env.PUBLIC_APP_URL ??
+  (process.env.NODE_ENV === "production" ? "https://app.susu.dev" : "http://localhost:9894");
+
 export default defineConfig({
   plugins: [pluginReact(), pluginTailwindcss()],
   source: {
     entry: { index: "./src/index.tsx" },
-    define: { __API_BASE_URL__: JSON.stringify(apiBaseUrl) },
+    define: {
+      __API_BASE_URL__: JSON.stringify(apiBaseUrl),
+      __APP_URL__: JSON.stringify(appUrl),
+    },
   },
   resolve: {
     alias: { "@": "./src" },

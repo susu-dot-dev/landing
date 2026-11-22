@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import type { PaletteKey } from "@/canvas/types";
+import { redirectToApp } from "@/lib/app";
 import { login } from "@/lib/login";
 import { LOGIN_ERROR_MESSAGES, REGISTER_ERROR_MESSAGES } from "@/lib/passkeyMessages";
 import {
@@ -20,7 +21,6 @@ import {
   isValidName,
   register,
 } from "@/lib/register";
-import { fetchSession, fetchUserName } from "@/lib/session";
 import { type SootVariant, sootSrc, sootSrcSet } from "./InkStage";
 
 export interface LoginDialogProps {
@@ -32,8 +32,8 @@ export interface LoginDialogProps {
   onClose: () => void;
   /**
    * Called once a passkey login succeeded and the dialog's own work is done. When given, it
-   * replaces the default (report who logged in, then close): the caller decides where the
-   * user goes next, e.g. /oauth/login resuming its sealed request.
+   * replaces the default (redirect to app.susu.dev): the caller decides where the user goes
+   * next, e.g. /oauth/login resuming its sealed request.
    */
   onSignedIn?: () => void;
   triggerRef?: RefObject<HTMLButtonElement | null>;
@@ -87,9 +87,6 @@ export function LoginDialog({
   // Guards against starting a second ceremony while one is in flight.
   const inFlightRef = useRef(false);
   const mountedRef = useRef(true);
-  // Latest onClose, so the passkey effect never restarts when a caller recreates it.
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
   const triggerRefRef = useRef(triggerRef);
   triggerRefRef.current = triggerRef;
   const onSignedInRef = useRef(onSignedIn);
@@ -144,13 +141,7 @@ export function LoginDialog({
       onSignedInRef.current();
       return;
     }
-    const session = await fetchSession();
-    if (session) {
-      const userName = await fetchUserName(session.userId);
-      // Next steps are not built yet: for now just report who logged in.
-      console.log(userName ?? session.userId);
-    }
-    if (mountedRef.current) onCloseRef.current();
+    redirectToApp();
   }, []);
 
   const runRegister = useCallback(async () => {

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, rs, test } from "@rstest/core";
+import { beforeEach, expect, rs, test } from "@rstest/core";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
@@ -8,15 +8,11 @@ import { LoginDialog } from "./LoginDialog";
 const mocks = rs.hoisted(() => ({
   login: rs.fn(),
   register: rs.fn(),
-  fetchSession: rs.fn(),
-  fetchUserName: rs.fn(),
+  redirectToApp: rs.fn(),
 }));
 
 rs.mock("@/lib/login", () => ({ login: mocks.login }));
-rs.mock("@/lib/session", () => ({
-  fetchSession: mocks.fetchSession,
-  fetchUserName: mocks.fetchUserName,
-}));
+rs.mock("@/lib/app", () => ({ redirectToApp: mocks.redirectToApp }));
 rs.mock("@/lib/register", () => ({
   ...actualRegister,
   register: mocks.register,
@@ -47,18 +43,10 @@ function DialogHarness({ mode }: { mode?: "login" | "register" }) {
   );
 }
 
-let logSpy: ReturnType<typeof rs.spyOn>;
-
 beforeEach(() => {
   mocks.login.mockReset();
   mocks.register.mockReset();
-  mocks.fetchSession.mockReset();
-  mocks.fetchUserName.mockReset();
-  logSpy = rs.spyOn(console, "log").mockImplementation(() => {});
-});
-
-afterEach(() => {
-  logSpy.mockRestore();
+  mocks.redirectToApp.mockReset();
 });
 
 test("opening the dialog launches the passkey immediately and shows the waiting text", async () => {
@@ -77,29 +65,13 @@ test("opening the dialog launches the passkey immediately and shows the waiting 
   await act(async () => pending.resolve({ ok: true }));
 });
 
-test("a successful login console.logs the user's name and closes the dialog", async () => {
+test("a successful login redirects to the app", async () => {
   mocks.login.mockResolvedValue({ ok: true });
-  mocks.fetchSession.mockResolvedValue({ userId: "u1", role: "member" });
-  mocks.fetchUserName.mockResolvedValue("Ada Lovelace");
-  render(<DialogHarness />);
-
-  const trigger = screen.getByRole("button", { name: "Log in" });
-  await userEvent.click(trigger);
-
-  await waitFor(() => expect(logSpy).toHaveBeenCalledWith("Ada Lovelace"));
-  expect(mocks.fetchUserName).toHaveBeenCalledWith("u1");
-  await waitFor(() => expect(document.activeElement).toBe(trigger));
-});
-
-test("login falls back to the user id when the name isn't readable", async () => {
-  mocks.login.mockResolvedValue({ ok: true });
-  mocks.fetchSession.mockResolvedValue({ userId: "u1", role: "member" });
-  mocks.fetchUserName.mockResolvedValue(null);
   render(<DialogHarness />);
 
   await userEvent.click(screen.getByRole("button", { name: "Log in" }));
-  await waitFor(() => expect(logSpy).toHaveBeenCalledWith("u1"));
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+  await waitFor(() => expect(mocks.redirectToApp).toHaveBeenCalledTimes(1));
 });
 
 test("a login failure shows the error, and Try again re-launches the passkey", async () => {
@@ -260,7 +232,7 @@ test("a successful register sends the user back to login with a notice and no au
   );
   // Registering doesn't log in.
   expect(mocks.login).not.toHaveBeenCalled();
-  expect(mocks.fetchSession).not.toHaveBeenCalled();
+  expect(mocks.redirectToApp).not.toHaveBeenCalled();
 });
 
 test("a rejected invitation shows the error and re-expands the code field", async () => {
@@ -502,7 +474,7 @@ test("a login that finishes after the dialog unmounts does nothing further", asy
   const { unmount } = render(<LoginDialog open={true} onClose={() => {}} />);
   unmount();
   await act(async () => pending.resolve({ ok: true }));
-  expect(mocks.fetchSession).not.toHaveBeenCalled();
+  expect(mocks.redirectToApp).not.toHaveBeenCalled();
 });
 
 test("a register that finishes after the dialog unmounts does nothing further", async () => {
@@ -519,28 +491,13 @@ test("a register that finishes after the dialog unmounts does nothing further", 
   await act(async () => pending.resolve({ ok: true, userId: "u", role: "member" }));
 });
 
-test("a login whose session lookup outlives the dialog doesn't close it again", async () => {
-  const session = deferred<{ userId: string; role: string }>();
-  mocks.login.mockResolvedValue({ ok: true });
-  mocks.fetchSession.mockReturnValue(session.promise);
-  mocks.fetchUserName.mockResolvedValue("Ada");
-  const onClose = rs.fn();
-  const { unmount } = render(<LoginDialog open={true} onClose={onClose} />);
-  await waitFor(() => expect(mocks.fetchSession).toHaveBeenCalled());
-  unmount();
-  await act(async () => session.resolve({ userId: "u", role: "member" }));
-  expect(logSpy).toHaveBeenCalledWith("Ada");
-  expect(onClose).not.toHaveBeenCalled();
-});
-
-test("onSignedIn replaces the default follow-up: no session lookup, no console.log, no close", async () => {
+test("onSignedIn replaces the default follow-up: no redirect", async () => {
   const onSignedIn = rs.fn();
   mocks.login.mockResolvedValue({ ok: true });
   render(<LoginDialog open mode="login" onClose={() => {}} onSignedIn={onSignedIn} />);
 
   await waitFor(() => expect(onSignedIn).toHaveBeenCalledTimes(1));
-  expect(mocks.fetchSession).not.toHaveBeenCalled();
-  expect(logSpy).not.toHaveBeenCalled();
+  expect(mocks.redirectToApp).not.toHaveBeenCalled();
 });
 
 test("the register view shows the nehru soot on the right, in the stage's palette", async () => {
