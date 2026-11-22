@@ -5,8 +5,11 @@ import {
   classifyFinishError,
   classifyServerError,
   isValidCode,
+  isValidEmail,
   isValidName,
   isWebAuthnSupported,
+  MAX_EMAIL_BYTES,
+  normalizeEmail,
   normalizeName,
   register,
   type WebAuthnStatics,
@@ -59,6 +62,103 @@ describe("name and code validation", () => {
   });
 });
 
+describe("email validation", () => {
+  const local = (n: number) => "a".repeat(n);
+  // 63-byte labels: 64 + 1 + 63 + 1 + 63 + 1 + 5 = 198 bytes with the local part below.
+  const label63 = "b".repeat(63);
+
+  test("normalizeEmail trims and nothing else", () => {
+    expect(normalizeEmail("  Ann@Example.org \n")).toBe("Ann@Example.org");
+  });
+
+  test("the cap matches the server's", () => {
+    expect(MAX_EMAIL_BYTES).toBe(200);
+  });
+
+  test.each([
+    "a@b.co",
+    "ada@example.org",
+    "Ann.Lee@Example.ORG",
+    "first.last+tag@sub.example.co.uk",
+    "a.b.c@x.io",
+    "!#$%'*+-/=?^_`{|}~@example.org",
+    "user@a-b.example",
+    "user@xn--bcher-kva.example",
+    "user@example.c0m",
+    "user@1a.example",
+    "1@2.ab",
+    // Surrounding whitespace is trimmed, as the code does before sending.
+    "  ada@example.org  ",
+    `${local(64)}@example.org`,
+    `${local(64)}@${label63}.${label63}.${"c".repeat(200 - 64 - 1 - 63 - 63 - 2)}`,
+  ])("accepts %s", (email) => {
+    expect(isValidEmail(email)).toBe(true);
+  });
+
+  test.each([
+    ["empty", ""],
+    ["blank", "   "],
+    ["no at sign", "example.org"],
+    ["two at signs", "a@b@example.org"],
+    ["at sign in a quoted local part", '"a@b"@example.org'],
+    ["empty local part", "@example.org"],
+    ["empty domain", "ada@"],
+    ["quoted local part", '"ada"@example.org'],
+    ["quoted local part with space", '"a b"@example.org'],
+    ["escaped character", "a\\b@example.org"],
+    ["comment", "ada(comment)@example.org"],
+    ["angle brackets", "<ada@example.org>"],
+    ["display name", "Ada <ada@example.org>"],
+    ["leading dot", ".ada@example.org"],
+    ["trailing dot", "ada.@example.org"],
+    ["double dot", "a..da@example.org"],
+    ["ampersand in local part", "a&b@example.org"],
+    ["ampersand in domain", "ada@exa&mple.org"],
+    ["inner space", "a da@example.org"],
+    ["comma", "a,b@example.org"],
+    ["semicolon", "a;b@example.org"],
+    ["non-ASCII local part", "adá@example.org"],
+    ["non-ASCII domain", "ada@exámple.org"],
+    ["non-ASCII TLD", "ada@example.例え"],
+    ["IPv4 literal", "ada@[127.0.0.1]"],
+    ["IPv6 literal", "ada@[IPv6:::1]"],
+    ["bare IPv4 domain", "ada@1.2.3.4"],
+    ["all-digit TLD", "ada@example.123"],
+    ["single label domain", "ada@localhost"],
+    ["domain with leading dot", "ada@.example.org"],
+    ["domain with trailing dot", "ada@example.org."],
+    ["domain with double dot", "ada@example..org"],
+    ["label starting with hyphen", "ada@-example.org"],
+    ["label ending with hyphen", "ada@example-.org"],
+    ["TLD starting with hyphen", "ada@example.-org"],
+    ["TLD ending with hyphen", "ada@example.org-"],
+    ["underscore in domain", "ada@exa_mple.org"],
+    ["64-byte local part plus one", `${local(65)}@example.org`],
+    ["64-byte label plus one", `ada@${"b".repeat(64)}.org`],
+    ["too short", "a@b."],
+    [
+      "201 bytes in all",
+      `${local(64)}@${label63}.${label63}.${"c".repeat(201 - 64 - 1 - 63 - 63 - 2)}`,
+    ],
+    ["control character", "ada\u0000@example.org"],
+    ["tab inside", "a\tda@example.org"],
+    ["newline inside", "ada@exam\nple.org"],
+  ])("rejects %s", (_name, email) => {
+    expect(isValidEmail(email)).toBe(false);
+  });
+
+  test("the 200 and 201 byte cases are exactly that long", () => {
+    const at200 = `${local(64)}@${label63}.${label63}.${"c".repeat(200 - 64 - 1 - 63 - 63 - 2)}`;
+    expect(at200).toHaveLength(200);
+    expect(isValidEmail(at200)).toBe(true);
+    expect(isValidEmail(`${at200}c`)).toBe(false);
+  });
+
+  test("case is kept, never folded", () => {
+    expect(isValidEmail("ANN@EXAMPLE.ORG")).toBe(true);
+  });
+});
+
 describe("classifyFinishError", () => {
   test.each([
     // The passkey itself was refused, however the server worded it.
@@ -69,6 +169,7 @@ describe("classifyFinishError", () => {
     [400, undefined, "invalid_credential"],
     // Everything else keeps its normal meaning.
     [400, "invalid_challenge", "invalid_challenge"],
+    [400, "invalid_email", "invalid_email"],
     [400, "invalid_invitation", "invalid_invitation"],
     [403, "invalid_invitation", "invitation_rejected"],
     [409, "registration_accept_failed", "conflict"],
@@ -84,6 +185,7 @@ describe("classifyServerError", () => {
     [403, "invalid_invitation", "invitation_rejected"],
     [400, "invalid_invitation", "invalid_invitation"],
     [400, "invalid_name", "invalid_name"],
+    [400, "invalid_email", "invalid_email"],
     [400, "invalid_challenge", "invalid_challenge"],
     [400, "invalid_credential", "invalid_credential"],
     [400, "unknown_field", "unknown"],
@@ -158,7 +260,7 @@ describe("register", () => {
     return { requests, parseCalls, deps: { fetchFn, credentials, statics } };
   }
 
-  const input = { code: "  the-code ", name: "  Ada Lovelace " };
+  const input = { code: "  the-code ", name: "  Ada Lovelace ", email: "  Ada@Example.org " };
 
   test("runs begin, create, finish and returns the new account", async () => {
     const { requests, parseCalls, deps } = setup([
@@ -176,12 +278,14 @@ describe("register", () => {
     expect(JSON.parse(requests[0]?.init.body as string)).toEqual({
       invitationCode: "the-code",
       name: "Ada Lovelace",
+      email: "Ada@Example.org",
     });
-    // The wrapper key is unwrapped before parsing, and finish repeats code and name.
+    // The wrapper key is unwrapped before parsing, and finish repeats code, name and email.
     expect(parseCalls).toEqual([options.publicKey]);
     expect(JSON.parse(requests[1]?.init.body as string)).toEqual({
       invitationCode: "the-code",
       name: "Ada Lovelace",
+      email: "Ada@Example.org",
       credential: credentialJSON,
     });
   });
@@ -226,6 +330,14 @@ describe("register", () => {
       code: "unsupported",
     });
     expect(requests).toHaveLength(0);
+  });
+
+  test("a refused email fails at begin, before any passkey prompt", async () => {
+    const { requests, deps } = setup([
+      { status: 400, body: { error: { code: "invalid_email", message: "x" } } },
+    ]);
+    expect(await register(input, deps)).toEqual({ ok: false, code: "invalid_email" });
+    expect(requests).toHaveLength(1);
   });
 
   test("a rejected code fails at begin, before any passkey prompt", async () => {
@@ -350,7 +462,7 @@ describe("register with the browser globals", () => {
         JSON.stringify(url.endsWith("begin") ? { publicKey: {} } : { userId: "u", role: "member" }),
       );
     });
-    expect(await register({ code: "susu_inv_x", name: "Ada" })).toEqual({
+    expect(await register({ code: "susu_inv_x", name: "Ada", email: "ada@example.org" })).toEqual({
       ok: true,
       userId: "u",
       role: "member",

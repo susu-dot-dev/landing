@@ -15,7 +15,9 @@ import { LOGIN_ERROR_MESSAGES, REGISTER_ERROR_MESSAGES } from "@/lib/passkeyMess
 import {
   INVITE_CODE_PREFIX,
   isValidCode,
+  isValidEmail,
   isValidName,
+  MAX_EMAIL_BYTES,
   MAX_NAME_BYTES,
   register,
 } from "@/lib/register";
@@ -61,6 +63,7 @@ export function LoginDialog({ open, mode = "login", onClose, triggerRef }: Login
   const descId = useId();
   const codeId = useId();
   const nameId = useId();
+  const emailId = useId();
 
   const [view, setView] = useState<View>("login");
   const [status, setStatus] = useState<Status>(IDLE);
@@ -68,6 +71,7 @@ export function LoginDialog({ open, mode = "login", onClose, triggerRef }: Login
 
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
   // Whether the code field is expanded. It collapses once the code has the right shape.
   const [editingCode, setEditingCode] = useState(true);
 
@@ -102,10 +106,12 @@ export function LoginDialog({ open, mode = "login", onClose, triggerRef }: Login
   }, []);
 
   const runRegister = useCallback(async () => {
-    if (inFlightRef.current || !isValidCode(code) || !isValidName(name)) return;
+    if (inFlightRef.current || !isValidCode(code) || !isValidName(name) || !isValidEmail(email)) {
+      return;
+    }
     inFlightRef.current = true;
     setStatus({ kind: "waiting" });
-    const result = await register({ code, name });
+    const result = await register({ code, name, email });
     inFlightRef.current = false;
     if (!mountedRef.current) return;
     if (!result.ok) {
@@ -119,11 +125,12 @@ export function LoginDialog({ open, mode = "login", onClose, triggerRef }: Login
     // The code is spent. Registering does not sign in: send them to log in.
     setCode("");
     setName("");
+    setEmail("");
     setEditingCode(true);
     setStatus(IDLE);
     setNotice("Account created. Log in with your passkey to continue.");
     setView("login");
-  }, [code, name]);
+  }, [code, name, email]);
 
   // Open/close the native dialog, and kick off the passkey as soon as the dialog opens.
   useEffect(() => {
@@ -150,6 +157,7 @@ export function LoginDialog({ open, mode = "login", onClose, triggerRef }: Login
       }
       setCode("");
       setName("");
+      setEmail("");
       setEditingCode(true);
       if (wasOpenRef.current) {
         wasOpenRef.current = false;
@@ -181,6 +189,11 @@ export function LoginDialog({ open, mode = "login", onClose, triggerRef }: Login
     if (status.kind === "error") setStatus(IDLE);
   };
 
+  const handleEmailChange = (value: string) => {
+    setEmail(value);
+    if (status.kind === "error") setStatus(IDLE);
+  };
+
   // Once the code looks right, tuck the field away.
   const handleCodeBlur = () => {
     if (isValidCode(code)) setEditingCode(false);
@@ -195,7 +208,8 @@ export function LoginDialog({ open, mode = "login", onClose, triggerRef }: Login
   const codeValid = isValidCode(code);
   const codeCollapsed = codeValid && !editingCode;
   const nameFilled = name !== "";
-  const canRegister = codeValid && isValidName(name) && !waiting;
+  const emailValid = isValidEmail(email);
+  const canRegister = codeValid && isValidName(name) && emailValid && !waiting;
 
   const title = view === "login" ? "Sign in to susu.dev" : "Create your account";
   const description =
@@ -324,6 +338,30 @@ export function LoginDialog({ open, mode = "login", onClose, triggerRef }: Login
                 <span className="landing-field-hint">
                   Names can be up to {MAX_NAME_BYTES} bytes, with no control or invisible
                   characters.
+                </span>
+              )}
+            </div>
+
+            <div className="landing-field">
+              <label htmlFor={emailId} className="landing-field-label">
+                Email
+              </label>
+              <input
+                id={emailId}
+                name="email"
+                type="email"
+                autoComplete="email"
+                inputMode="email"
+                spellCheck={false}
+                className="landing-field-input"
+                value={email}
+                disabled={waiting}
+                onChange={(event) => handleEmailChange(event.target.value)}
+              />
+              {email.trim() !== "" && !emailValid && (
+                <span className="landing-field-hint">
+                  Use an address like name@example.com: ASCII only, up to {MAX_EMAIL_BYTES} bytes,
+                  no ampersand.
                 </span>
               )}
             </div>

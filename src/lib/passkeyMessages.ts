@@ -22,6 +22,8 @@ export const REGISTER_ERROR_MESSAGES: Record<RegisterErrorCode, string> = {
     "That invitation code isn't valid. It may be wrong, already used, expired, or revoked.",
   invalid_invitation: "That invitation code isn't in the right format. Check it and try again.",
   invalid_name: "That name can't be used. Use a plain name without special characters.",
+  invalid_email:
+    "That email address can't be used. Use a plain address like name@example.com, in ASCII, without an ampersand.",
   invalid_challenge: "The sign-up attempt expired. Please try again.",
   invalid_credential: REJECTED,
   conflict: "This invitation was just used. If that wasn't you, ask for a new one.",

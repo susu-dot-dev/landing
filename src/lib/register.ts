@@ -9,6 +9,7 @@
 /** Matches authsu's server-side caps. */
 export const MAX_NAME_BYTES = 128;
 export const MAX_CODE_BYTES = 256;
+export const MAX_EMAIL_BYTES = 200;
 
 const encoder = new TextEncoder();
 
@@ -28,6 +29,54 @@ export function isValidName(name: string): boolean {
   if (normalized === "") return false;
   if (encoder.encode(normalized).length > MAX_NAME_BYTES) return false;
   return !DISALLOWED_NAME_CHARS.test(normalized);
+}
+
+/** Longest local part and domain label, in bytes (RFC 5321 4.5.3.1.1, RFC 1035 2.3.4). */
+const MAX_EMAIL_LOCAL_BYTES = 64;
+const MAX_EMAIL_LABEL_BYTES = 63;
+
+/** An atom of the local part: letters, digits and RFC 5322 atext less the ampersand. */
+const EMAIL_LOCAL_ATOM = /^[A-Za-z0-9!#$%'*+\-/=?^_`{|}~]+$/;
+const EMAIL_LABEL = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/;
+const ALL_DIGITS = /^[0-9]+$/;
+
+/**
+ * The email the server will see. The server never trims or rewrites an address, so this is
+ * the only change made before validating, and the validated string is the one sent. Case is
+ * kept: "Ann@x.org" and "ann@x.org" are different spellings.
+ */
+export const normalizeEmail = (email: string) => email.trim();
+
+/**
+ * Client-side mirror of authsu's email rules (internal/input/email.go), so most mistakes
+ * never cost a round trip. A conservative subset of RFC 5322 addr-spec, ASCII only:
+ *
+ * - 5 to 200 bytes in all, with exactly one "@";
+ * - the local part is a dot-atom of 1 to 64 letters, digits and ``!#$%'*+-/=?^_`{|}~``
+ *   (no ampersand), in runs separated by single dots, none leading or trailing: no quoted
+ *   strings, comments or escapes;
+ * - the domain has at least two dot-separated labels of 1 to 63 letters, digits and hyphens,
+ *   none starting or ending with a hyphen, the last not all digits (so no address literal).
+ */
+export function isValidEmail(email: string): boolean {
+  const normalized = normalizeEmail(email);
+  // ASCII only, so a string's length is its byte length.
+  if (normalized.length < 5 || normalized.length > MAX_EMAIL_BYTES) return false;
+
+  const at = normalized.indexOf("@");
+  if (at < 0 || normalized.indexOf("@", at + 1) >= 0) return false;
+  const local = normalized.slice(0, at);
+  const domain = normalized.slice(at + 1);
+
+  if (local.length === 0 || local.length > MAX_EMAIL_LOCAL_BYTES) return false;
+  if (!local.split(".").every((atom) => EMAIL_LOCAL_ATOM.test(atom))) return false;
+
+  const labels = domain.split(".");
+  if (labels.length < 2) return false;
+  const labelOk = (label: string) =>
+    label.length <= MAX_EMAIL_LABEL_BYTES && EMAIL_LABEL.test(label);
+  if (!labels.every(labelOk)) return false;
+  return !ALL_DIGITS.test(labels[labels.length - 1] as string);
 }
 
 export const normalizeCode = (code: string) => code.trim();
@@ -58,6 +107,8 @@ export type RegisterErrorCode =
   /** The server found the code malformed (400): not 1 to 256 characters of A-Z, a-z, 0-9, "_" and "-". */
   | "invalid_invitation"
   | "invalid_name"
+  /** The server refused the email address (400); the field can be corrected. */
+  | "invalid_email"
   /** The challenge expired or was minted for other input: starting again fixes it. */
   | "invalid_challenge"
   /** The authenticator's answer was refused. */
@@ -92,6 +143,7 @@ export function classifyServerError({ status, code }: ServerError): RegisterErro
     switch (code) {
       case "invalid_invitation":
       case "invalid_name":
+      case "invalid_email":
       case "invalid_challenge":
       case "invalid_credential":
         return code;
@@ -107,7 +159,7 @@ type JsonResult =
   | { kind: "error"; code: RegisterErrorCode };
 
 /**
- * Classifies an error from POST /api/register/finish. The invitation and name
+ * Classifies an error from POST /api/register/finish. The invitation, name and email
  * were already accepted by begin, so a 400 here means the passkey itself was
  * refused. That includes a response the server could not parse at all
  * (unknown_field, invalid_field_type, ...): from the user's side the passkey
@@ -227,7 +279,7 @@ const isFinishBody = (body: unknown): body is { userId: string; role: string } =
  * `finish` issues no session: the caller sends the user on to log in.
  */
 export async function register(
-  input: { code: string; name: string },
+  input: { code: string; name: string; email: string },
   deps: RegisterDeps = {},
 ): Promise<RegisterResult> {
   const fetchFn = deps.fetchFn ?? ((...args) => fetch(...args));
@@ -237,11 +289,12 @@ export async function register(
     return { ok: false, code: "unsupported" };
   }
 
-  // The challenge is bound to the code and name, so both are sent again on finish.
+  // The challenge is bound to the code, name and email, so all three are sent again on finish.
   const invitationCode = normalizeCode(input.code);
   const name = normalizeName(input.name);
+  const email = normalizeEmail(input.email);
 
-  const begin = await postJson(fetchFn, "/api/register/begin", { invitationCode, name });
+  const begin = await postJson(fetchFn, "/api/register/begin", { invitationCode, name, email });
   if (begin.kind === "error") return { ok: false, code: begin.code };
   if (!isCreationOptions(begin.body)) return { ok: false, code: "unknown" };
 
@@ -260,6 +313,7 @@ export async function register(
     {
       invitationCode,
       name,
+      email,
       // Posted unmodified: the server accepts toJSON() output as-is.
       credential: credential.toJSON(),
     },

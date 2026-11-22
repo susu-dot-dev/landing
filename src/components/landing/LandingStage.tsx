@@ -199,8 +199,9 @@ export function LandingStage({
   const handleStageClick = useCallback((event: MouseEvent<HTMLDivElement>) => {
     if ((event.target as Element).closest("button, a, input, dialog")) return;
     setPalette((current) => {
-      const next =
-        PALETTE_KEYS[(PALETTE_KEYS.indexOf(current) + 1) % PALETTE_KEYS.length] ?? "sumi";
+      const next = PALETTE_KEYS[
+        (PALETTE_KEYS.indexOf(current) + 1) % PALETTE_KEYS.length
+      ] as PaletteKey;
       try {
         window.sessionStorage.setItem(PALETTE_STORAGE_KEY, next);
       } catch {
