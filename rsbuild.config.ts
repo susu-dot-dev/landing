@@ -25,6 +25,13 @@ export default defineConfig({
     cleanDistPath: true,
   },
   server: {
+    // authsu allows credentialed calls from exactly one origin, its UI_ORIGIN, and `make dev`
+    // sets that to http://localhost:3000. A passkey is bound to that origin too, so the dev
+    // server must stay on 3000 (fail rather than drift to 3001 and hit a CORS error).
+    // Production must serve this app from https://susu.dev, the origin the passkeys were
+    // registered on, with /api routed to authsu.
+    port: 3000,
+    strictPort: true,
     // Copy public/ assets (og-image.svg, robots.txt) cleanly into dist/.
     publicDir: { name: "public", copyOnBuild: true },
     // Client-side routing: unknown paths serve index.html (dev and preview).

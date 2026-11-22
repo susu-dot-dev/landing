@@ -6,6 +6,9 @@
     "enabled": true
   },
   "assets": {
-    "directory": "dist"
+    "directory": "dist",
+    // Hard loads of /oauth/login and /oauth/error (authsu redirects the browser there)
+    // must serve index.html so the client router can take over.
+    "not_found_handling": "single-page-application"
   }
 }

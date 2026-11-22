@@ -1,4 +1,5 @@
 import type { LoginErrorCode } from "@/lib/login";
+import type { ConsentErrorCode } from "@/lib/oauth";
 import type { RegisterErrorCode } from "@/lib/register";
 
 const REJECTED =
@@ -36,3 +37,44 @@ export const REGISTER_ERROR_MESSAGES: Record<RegisterErrorCode, string> = {
   network: "Can't reach the server. Check your connection and try again.",
   unknown: "Something went wrong. Please try again.",
 };
+
+/**
+ * What a failed first-party sign-in approval means to the user. `unauthenticated` is handled
+ * by going back to sign-in, and `consent_replayed` by the control being disabled, so neither
+ * normally shows; they have copy anyway so the map stays exhaustive.
+ */
+export const CONSENT_ERROR_MESSAGES: Record<ConsentErrorCode, string> = {
+  unauthenticated: "Your session ended. Sign in again to continue.",
+  agent_limit_reached:
+    "You've reached the limit of 25 agents, so there's no room to set up your Pages sign-in. Revoke an agent you no longer use, then try again.",
+  agent_not_found:
+    "Your Pages agent was revoked, and that currently locks you out of Pages. Signing in again won't fix this, so please don't retry. Contact support for help getting access restored.",
+  consent_replayed: "This sign-in was already used. Go back to Pages and start signing in again.",
+  invalid_request:
+    "This sign-in link is invalid or has expired (they last 10 minutes). Go back to Pages and start again.",
+  invalid_consent: "We couldn't complete this sign-in. Go back to Pages and start again.",
+  unavailable: "Sign-in isn't available right now. Try again in a moment.",
+  network: "Can't reach the server. Check your connection and try again.",
+  unknown: "Something went wrong. Please try again.",
+};
+
+/**
+ * Text for the codes authsu sends to /oauth/error (internal/oauth/shared.go). The code comes
+ * from the URL, so anything not listed here gets the generic text and is never echoed.
+ */
+export const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+  invalid_client:
+    "The app that sent you here couldn't be identified, so the sign-in was stopped before anything was shared.",
+  invalid_redirect_uri:
+    "The app sent a return address it isn't registered for, so the sign-in was stopped before anything was shared.",
+  invalid_request: "The sign-in request is missing something or isn't valid.",
+  invalid_scope: "The app asked for access that isn't available.",
+  invalid_target: "The app asked to sign in to something that isn't available.",
+  unsupported_response_type: "The app asked for a kind of sign-in that isn't supported.",
+  temporarily_unavailable:
+    "The app's details couldn't be fetched right now. Go back to the app and try again in a moment.",
+  server_error: "Something went wrong on our side. Go back to the app and try again.",
+};
+
+export const GENERIC_OAUTH_ERROR =
+  "The sign-in couldn't be completed. Go back to the app and try again.";

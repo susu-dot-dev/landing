@@ -443,3 +443,13 @@ test("a login whose session lookup outlives the dialog doesn't close it again", 
   expect(logSpy).toHaveBeenCalledWith("Ada");
   expect(onClose).not.toHaveBeenCalled();
 });
+
+test("onSignedIn replaces the default follow-up: no session lookup, no console.log, no close", async () => {
+  const onSignedIn = rs.fn();
+  mocks.login.mockResolvedValue({ ok: true });
+  render(<LoginDialog open mode="login" onClose={() => {}} onSignedIn={onSignedIn} />);
+
+  await waitFor(() => expect(onSignedIn).toHaveBeenCalledTimes(1));
+  expect(mocks.fetchSession).not.toHaveBeenCalled();
+  expect(logSpy).not.toHaveBeenCalled();
+});

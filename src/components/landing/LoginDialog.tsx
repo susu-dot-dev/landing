@@ -28,6 +28,12 @@ export interface LoginDialogProps {
   /** Which view to open on. "login" starts the passkey ceremony at once; "register" does not. */
   mode?: View;
   onClose: () => void;
+  /**
+   * Called once a passkey login succeeded and the dialog's own work is done. When given, it
+   * replaces the default (report who logged in, then close): the caller decides where the
+   * user goes next, e.g. /oauth/login resuming its sealed request.
+   */
+  onSignedIn?: () => void;
   triggerRef?: RefObject<HTMLButtonElement | null>;
 }
 
@@ -44,7 +50,13 @@ function maskCode(code: string): string {
   return `${INVITE_CODE_PREFIX}••••${tail}`;
 }
 
-export function LoginDialog({ open, mode = "login", onClose, triggerRef }: LoginDialogProps) {
+export function LoginDialog({
+  open,
+  mode = "login",
+  onClose,
+  onSignedIn,
+  triggerRef,
+}: LoginDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const wasOpenRef = useRef(false);
   // Guards against starting a second ceremony while one is in flight.
@@ -55,6 +67,8 @@ export function LoginDialog({ open, mode = "login", onClose, triggerRef }: Login
   onCloseRef.current = onClose;
   const triggerRefRef = useRef(triggerRef);
   triggerRefRef.current = triggerRef;
+  const onSignedInRef = useRef(onSignedIn);
+  onSignedInRef.current = onSignedIn;
   // Read when the dialog opens; changing it while open must not restart anything.
   const modeRef = useRef(mode);
   modeRef.current = mode;
@@ -96,6 +110,10 @@ export function LoginDialog({ open, mode = "login", onClose, triggerRef }: Login
       return;
     }
     setStatus(IDLE);
+    if (onSignedInRef.current) {
+      onSignedInRef.current();
+      return;
+    }
     const session = await fetchSession();
     if (session) {
       const userName = await fetchUserName(session.userId);

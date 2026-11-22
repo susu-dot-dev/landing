@@ -600,6 +600,73 @@
   cursor: not-allowed;
 }
 
+/* The OAuth pages: the landing backdrop with the dialog's paper sheet centred over it. It is
+   the same sheet as .landing-dialog (border, offset shadow, italic serif title), just inline
+   rather than modal, so the two read as one product. */
+.ink-sheet-layout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  pointer-events: none;
+}
+
+.ink-sheet {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: min(92vw, 420px);
+  padding: 34px 30px 28px;
+  border: 2px solid var(--sheet-border);
+  background-color: var(--sheet-bg);
+  color: var(--sheet-ink);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.35),
+    6px 6px 0 rgba(20, 20, 20, 0.16);
+  font-family: var(--font-ui);
+}
+
+.ink-sheet-brand {
+  align-self: flex-start;
+  font-family: var(--font-editorial);
+  font-size: 0.95rem;
+  font-style: italic;
+  letter-spacing: 0.08em;
+  color: var(--sheet-muted);
+  text-decoration: none;
+}
+
+.ink-sheet-brand:hover {
+  color: var(--accent);
+}
+
+.ink-sheet-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* A plain link-styled action, e.g. Cancel, under the main button. */
+.ink-sheet-actions .landing-dialog-link {
+  align-self: flex-start;
+}
+
+/* A seal-red rule marks a failure without shouting; the words carry the meaning. */
+.ink-sheet-alert {
+  margin: 0;
+  padding-left: 12px;
+  border-left: 3px solid var(--accent);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--sheet-ink);
+}
+
+.ink-sheet a.landing-dialog-link {
+  align-self: flex-start;
+}
+
 /* Strong, high-contrast focus-visible rings on all interactive elements */
 .landing-stage :is(button, a, input, [tabindex]):focus-visible,
 .landing-dialog :is(button, a, input, [tabindex]):focus-visible {
@@ -651,6 +718,13 @@
     background-color: Highlight;
     color: HighlightText;
     border-color: Highlight;
+  }
+
+  .ink-sheet {
+    background-color: Canvas;
+    color: CanvasText;
+    border: 2px solid CanvasText;
+    box-shadow: none;
   }
 
   .landing-dialog {

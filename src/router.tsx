@@ -2,6 +2,8 @@ import { createBrowserRouter, createMemoryRouter, type RouteObject } from "react
 import { Home } from "@/routes/Home";
 import { Layout } from "@/routes/Layout";
 import { NotFound } from "@/routes/NotFound";
+import { OAuthError } from "@/routes/OAuthError";
+import { OAuthLogin } from "@/routes/OAuthLogin";
 
 export const routes: RouteObject[] = [
   {
@@ -9,6 +11,8 @@ export const routes: RouteObject[] = [
     Component: Layout,
     children: [
       { index: true, Component: Home },
+      { path: "oauth/login", Component: OAuthLogin },
+      { path: "oauth/error", Component: OAuthError },
       { path: "*", Component: NotFound },
     ],
   },

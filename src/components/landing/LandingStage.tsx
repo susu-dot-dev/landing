@@ -1,5 +1,9 @@
 import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { IllustratorLettering, InkCityscape } from "@/canvas";
+import { InkDefs, PALETTE_STORAGE_KEY, resolveInitialPalette } from "./InkStage";
+
+export { pickNextPalette, resolveInitialPalette } from "./InkStage";
+
 import { type View as DialogMode, LoginDialog } from "./LoginDialog";
 import {
   type CityscapeController,
@@ -11,7 +15,6 @@ import {
   type ShadingMedium,
 } from "./types";
 
-const PALETTE_STORAGE_KEY = "susu-palette";
 const DEFAULT_REDRAW_INTERVAL_MS = 30_000;
 const RESIZE_SETTLE_MS = 350;
 
@@ -22,44 +25,6 @@ export function pickRandomTitle(random: () => number = Math.random, exclude?: st
   const candidates = TITLE_VARIANTS.filter((title) => title !== exclude);
   const index = Math.min(candidates.length - 1, Math.floor(random() * candidates.length));
   return candidates[index] as string;
-}
-
-function isPaletteKey(value: string | null | undefined): value is PaletteKey {
-  return value === "sumi" || value === "twilight" || value === "nocturne";
-}
-
-export function pickNextPalette(random: () => number = Math.random): PaletteKey {
-  let previous: string | null = null;
-  try {
-    previous = window.sessionStorage.getItem(PALETTE_STORAGE_KEY);
-  } catch {
-    previous = null;
-  }
-
-  const candidates = PALETTE_KEYS.filter((key) => key !== previous);
-  const index = Math.floor(random() * candidates.length);
-  const next = candidates[index] ?? "sumi";
-
-  try {
-    window.sessionStorage.setItem(PALETTE_STORAGE_KEY, next);
-  } catch {
-    // Ignore storage failures in restricted browsing contexts.
-  }
-
-  return next;
-}
-
-export function resolveInitialPalette(
-  explicit?: PaletteKey,
-  random: () => number = Math.random,
-): PaletteKey {
-  if (explicit) return explicit;
-  const bootPalette = document.documentElement.dataset.palette;
-  if (isPaletteKey(bootPalette)) {
-    delete document.documentElement.dataset.palette;
-    return bootPalette;
-  }
-  return pickNextPalette(random);
 }
 
 const defaultCreateCityscape: CityscapeFactory = (canvas, options) =>
@@ -219,27 +184,7 @@ export function LandingStage({
     // Pointer-only shortcut on a decorative background; the palette is not essential to use the page.
     // biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: see above
     <div ref={stageRef} className="landing-stage" data-palette={palette} onClick={handleStageClick}>
-      {/* Hidden SVG filter definition for the static hand-inked button frame */}
-      <svg className="svg-defs" aria-hidden="true" focusable="false">
-        <defs>
-          <filter id="ink-button-wobble" x="-8%" y="-12%" width="116%" height="124%">
-            <feTurbulence
-              type="fractalNoise"
-              baseFrequency="0.035"
-              numOctaves="2"
-              seed="5"
-              result="noise"
-            />
-            <feDisplacementMap
-              in="SourceGraphic"
-              in2="noise"
-              scale="1.6"
-              xChannelSelector="R"
-              yChannelSelector="G"
-            />
-          </filter>
-        </defs>
-      </svg>
+      <InkDefs />
 
       <div className="landing-poster" aria-hidden="true" />
       <canvas
