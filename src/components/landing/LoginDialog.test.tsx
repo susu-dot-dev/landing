@@ -70,7 +70,7 @@ test("opening the dialog launches the passkey immediately and shows the waiting 
 
   expect(mocks.login).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("dialog", { name: "Sign in to susu.dev" })).toBeInTheDocument();
-  expect(screen.getByText("Waiting for your passkey…")).toBeInTheDocument();
+  expect(screen.getByText("Waiting for confirmation…")).toBeInTheDocument();
   // Nothing to click while the browser owns the prompt.
   expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
 
@@ -107,7 +107,7 @@ test("a login failure shows the error, and Try again re-launches the passkey", a
   render(<DialogHarness />);
 
   await userEvent.click(screen.getByRole("button", { name: "Log in" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("The passkey prompt was dismissed.");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Sign-in was cancelled.");
 
   mocks.login.mockResolvedValueOnce({ ok: false, code: "network" });
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -115,7 +115,7 @@ test("a login failure shows the error, and Try again re-launches the passkey", a
   expect(mocks.login).toHaveBeenCalledTimes(2);
 });
 
-test("the login view has no way to switch to registering, and the register view none back", async () => {
+test("the login view has no way to switch to registering, and the register view starts with only the invite code", async () => {
   mocks.login.mockResolvedValue({ ok: false, code: "cancelled" });
   const { unmount } = render(<DialogHarness />);
   await userEvent.click(screen.getByRole("button", { name: "Log in" }));
@@ -126,17 +126,22 @@ test("the login view has no way to switch to registering, and the register view 
 
   render(<DialogHarness mode="register" />);
   await userEvent.click(screen.getByRole("button", { name: "Log in" }));
-  expect(screen.getByRole("dialog", { name: "Create your account" })).toBeInTheDocument();
+  expect(screen.getByRole("dialog", { name: "Welcome to susu.dev" })).toBeInTheDocument();
   expect(screen.getByLabelText("Invitation code")).toBeInTheDocument();
+  expect(screen.queryByLabelText("Full name")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Email")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Create account" })).not.toBeInTheDocument();
+  expect(screen.queryByText("Already have an account?")).not.toBeInTheDocument();
+  // Opening on the register view doesn't launch a passkey.
+  expect(mocks.login).toHaveBeenCalledTimes(1);
+
+  await userEvent.type(screen.getByLabelText("Invitation code"), CODE);
   expect(screen.getByLabelText("Full name")).toBeInTheDocument();
   const emailInput = screen.getByLabelText("Email");
   expect(emailInput).toHaveAttribute("type", "email");
   expect(emailInput).toHaveAttribute("autocomplete", "email");
   expect(emailInput).toHaveAttribute("inputmode", "email");
   expect(emailInput).toHaveAttribute("spellcheck", "false");
-  expect(screen.queryByText("Already have an account?")).not.toBeInTheDocument();
-  // Opening on the register view doesn't launch a passkey.
-  expect(mocks.login).toHaveBeenCalledTimes(1);
 });
 
 async function openRegister() {
@@ -144,33 +149,93 @@ async function openRegister() {
   await userEvent.click(screen.getByRole("button", { name: "Log in" }));
 }
 
-test("register validates only the code's shape, then collapses the code field", async () => {
+test("register progressively reveals fields once the code matches the token shape, then collapses the code field", async () => {
   await openRegister();
-  const submit = screen.getByRole("button", { name: "Create account" });
   const codeInput = screen.getByLabelText("Invitation code");
 
   await userEvent.type(codeInput, "not-a-code");
   expect(screen.getByText(/Invitation codes start with susu_inv_/)).toBeInTheDocument();
-  await userEvent.type(screen.getByLabelText("Full name"), "Ada");
-  await userEvent.type(screen.getByLabelText("Email"), EMAIL);
-  expect(submit).toBeDisabled();
+  expect(screen.queryByLabelText("Full name")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Email")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Create account" })).not.toBeInTheDocument();
 
   await userEvent.clear(codeInput);
   await userEvent.type(codeInput, CODE);
   expect(screen.queryByText(/Invitation codes start with/)).not.toBeInTheDocument();
-  // Still expanded until focus leaves.
+  // Still expanded until focus leaves, while details are now revealed.
   expect(screen.getByLabelText("Invitation code")).toBeInTheDocument();
+  const submit = screen.getByRole("button", { name: "Create account" });
+  expect(submit).toBeEnabled();
 
   await userEvent.click(screen.getByLabelText("Full name"));
   expect(screen.queryByLabelText("Invitation code")).not.toBeInTheDocument();
   expect(screen.getByText("susu_inv_••••xxxx")).toBeInTheDocument();
   // The full code is never rendered once collapsed.
   expect(screen.queryByText(CODE)).not.toBeInTheDocument();
+
+  await userEvent.type(screen.getByLabelText("Full name"), "Ada");
+  await userEvent.type(screen.getByLabelText("Email"), EMAIL);
   expect(submit).toBeEnabled();
 
   // Edit expands it again with the value intact.
   await userEvent.click(screen.getByRole("button", { name: "Edit" }));
   expect(screen.getByLabelText("Invitation code")).toHaveValue(CODE);
+});
+
+test("pressing Enter in a valid invitation code moves focus to Full name, and Enter in Full name moves to Email without premature hints", async () => {
+  await openRegister();
+  const codeInput = screen.getByLabelText("Invitation code");
+  await userEvent.type(codeInput, `${CODE}{Enter}`);
+  const nameInput = screen.getByLabelText("Full name");
+  expect(document.activeElement).toBe(nameInput);
+  expect(screen.getByText("susu_inv_••••xxxx")).toBeInTheDocument();
+  expect(screen.queryByText(/Enter a valid email address/)).not.toBeInTheDocument();
+
+  await userEvent.type(nameInput, "Ada Lovelace{Enter}");
+  const emailInput = screen.getByLabelText("Email");
+  expect(document.activeElement).toBe(emailInput);
+  expect(screen.queryByText(/Enter a valid email address/)).not.toBeInTheDocument();
+
+  await userEvent.type(emailInput, "ada@ex");
+  expect(screen.queryByText(/Enter a valid email address/)).not.toBeInTheDocument();
+});
+
+test("pressing Enter on an incomplete invite code shows the hint, and submitting with a broken code or empty name focuses the invalid field", async () => {
+  await openRegister();
+  const codeInput = screen.getByLabelText("Invitation code");
+
+  // Pressing Enter while empty does nothing.
+  await userEvent.keyboard("{Enter}");
+  expect(screen.queryByText(/Invitation codes start with/)).not.toBeInTheDocument();
+
+  // Incomplete valid prefix: no hint while typing, Enter triggers the hint.
+  await userEvent.type(codeInput, "susu_inv_");
+  expect(screen.queryByText(/Invitation codes start with/)).not.toBeInTheDocument();
+  await userEvent.keyboard("{Enter}");
+  expect(screen.getByText(/Invitation codes start with susu_inv_/)).toBeInTheDocument();
+
+  // Enter a valid code, submit with empty name -> focuses Full name and hints.
+  await userEvent.clear(codeInput);
+  await userEvent.type(codeInput, CODE);
+  await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+  expect(screen.getByText("Please enter your name.")).toBeInTheDocument();
+  expect(document.activeElement).toBe(screen.getByLabelText("Full name"));
+
+  // Fill name and email, then edit the code to be invalid and submit -> focuses code input.
+  await userEvent.type(screen.getByLabelText("Full name"), "Ada");
+  await userEvent.type(screen.getByLabelText("Email"), EMAIL);
+  await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+  await userEvent.clear(screen.getByLabelText("Invitation code"));
+  await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByLabelText("Invitation code")),
+  );
+  expect(mocks.register).not.toHaveBeenCalled();
+
+  // Re-entering a valid code while Name and Email are filled lets Enter submit.
+  mocks.register.mockResolvedValue({ ok: false, code: "cancelled" });
+  await userEvent.type(screen.getByLabelText("Invitation code"), `${CODE}{Enter}`);
+  expect(mocks.register).toHaveBeenCalledTimes(1);
 });
 
 test("a successful register sends the user back to login with a notice and no auto sign-in", async () => {
@@ -187,8 +252,12 @@ test("a successful register sends the user back to login with a notice and no au
     name: "Ada Lovelace",
     email: EMAIL,
   });
-  expect(await screen.findByText(/Account created/)).toBeInTheDocument();
+  expect(await screen.findByText(/You're all set/)).toBeInTheDocument();
   expect(screen.getByRole("dialog", { name: "Sign in to susu.dev" })).toBeInTheDocument();
+  expect(document.querySelector(".landing-dialog-soot-img")).toHaveAttribute(
+    "data-variant",
+    "cape",
+  );
   // Registering doesn't log in.
   expect(mocks.login).not.toHaveBeenCalled();
   expect(mocks.fetchSession).not.toHaveBeenCalled();
@@ -204,7 +273,9 @@ test("a rejected invitation shows the error and re-expands the code field", asyn
   expect(screen.queryByLabelText("Invitation code")).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Create account" }));
 
-  expect(await screen.findByRole("alert")).toHaveTextContent("That invitation code isn't valid.");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "We couldn't use that invitation code.",
+  );
   expect(screen.getByLabelText("Invitation code")).toHaveValue(CODE);
 });
 
@@ -218,44 +289,49 @@ test("a passkey failure during register keeps the code collapsed and shows waiti
   await userEvent.type(screen.getByLabelText("Email"), EMAIL);
   await userEvent.click(screen.getByRole("button", { name: "Create account" }));
 
-  expect(screen.getByText("Waiting for your passkey…")).toBeInTheDocument();
+  expect(screen.getByText("Confirm on your device…")).toBeInTheDocument();
 
   await act(async () => pending.resolve({ ok: false, code: "cancelled" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("The passkey prompt was dismissed.");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Sign-up was cancelled.");
   expect(screen.queryByLabelText("Invitation code")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
 });
 
-test("closing and reopening forgets typed values", async () => {
+test("closing and reopening forgets typed values and resets progressive state", async () => {
   await openRegister();
+  await userEvent.type(screen.getByLabelText("Invitation code"), CODE);
   await userEvent.type(screen.getByLabelText("Full name"), "Ada");
   await userEvent.type(screen.getByLabelText("Email"), EMAIL);
 
-  await userEvent.click(screen.getByRole("button", { name: "Close sign in dialog" }));
+  await userEvent.click(screen.getByRole("button", { name: "Close registration dialog" }));
   await userEvent.click(screen.getByRole("button", { name: "Log in" }));
-  expect(screen.getByLabelText("Full name")).toHaveValue("");
-  expect(screen.getByLabelText("Email")).toHaveValue("");
+  expect(screen.getByLabelText("Invitation code")).toHaveValue("");
+  expect(screen.queryByLabelText("Full name")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Email")).not.toBeInTheDocument();
 });
 
-test("the email field hints only when non-empty and invalid, and gates the submit button", async () => {
+test("the email field waits until submit to hint and focuses the invalid field", async () => {
   await openRegister();
+  await userEvent.type(screen.getByLabelText("Invitation code"), CODE);
   const email = screen.getByLabelText("Email");
   const submit = screen.getByRole("button", { name: "Create account" });
-  await userEvent.type(screen.getByLabelText("Invitation code"), CODE);
   await userEvent.type(screen.getByLabelText("Full name"), "Ada");
 
-  // Empty: no hint yet, but the account can't be created.
-  expect(screen.queryByText(/Use an address like/)).not.toBeInTheDocument();
-  expect(submit).toBeDisabled();
-
+  // While typing (and even after blurring), no premature error hint appears.
+  expect(screen.queryByText(/Enter a valid email address/)).not.toBeInTheDocument();
   await userEvent.type(email, "a&b@example.org");
-  expect(screen.getByText(/Use an address like name@example.com/)).toBeInTheDocument();
-  expect(submit).toBeDisabled();
+  await userEvent.tab();
+  expect(screen.queryByText(/Enter a valid email address/)).not.toBeInTheDocument();
+
+  // Submitting surfaces the hint, focuses email, and does not call register.
+  await userEvent.click(submit);
+  expect(screen.getByText(/Enter a valid email address like name@example.com/)).toBeInTheDocument();
+  expect(document.activeElement).toBe(email);
+  expect(mocks.register).not.toHaveBeenCalled();
 
   await userEvent.clear(email);
   await userEvent.type(email, EMAIL);
-  expect(screen.queryByText(/Use an address like/)).not.toBeInTheDocument();
-  expect(submit).toBeEnabled();
+  expect(screen.queryByText(/Enter a valid email address/)).not.toBeInTheDocument();
 });
 
 test("an invalid email never reaches register; a valid one is sent", async () => {
@@ -283,7 +359,9 @@ test("an invalid_email answer shows the message and leaves the email editable", 
   await userEvent.type(screen.getByLabelText("Email"), EMAIL);
   await userEvent.click(screen.getByRole("button", { name: "Create account" }));
 
-  expect(await screen.findByRole("alert")).toHaveTextContent("That email address can't be used.");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "That email address couldn't be used.",
+  );
   const email = screen.getByLabelText("Email");
   expect(email).toBeEnabled();
   expect(email).toHaveValue(EMAIL);
@@ -301,7 +379,7 @@ test("a successful register clears the email", async () => {
   await userEvent.type(screen.getByLabelText("Full name"), "Ada");
   await userEvent.type(screen.getByLabelText("Email"), EMAIL);
   await userEvent.click(screen.getByRole("button", { name: "Create account" }));
-  await screen.findByText(/Account created/);
+  await screen.findByText(/You're all set/);
   expect(screen.queryByLabelText("Email")).not.toBeInTheDocument();
 });
 
@@ -374,13 +452,16 @@ test("LoginDialog gracefully falls back when showModal and close are unavailable
   }
 });
 
-test("editing the name or code after an error clears the error; invalid names get a hint", async () => {
+test("editing the name or code after an error clears the error; invalid names hint on submit", async () => {
   mocks.register.mockResolvedValue({ ok: false, code: "cancelled" });
   await openRegister();
 
   await userEvent.type(screen.getByLabelText("Invitation code"), CODE);
   await userEvent.type(screen.getByLabelText("Full name"), "bad\u200bname");
-  expect(screen.getByText(/Names can be up to 128 bytes/)).toBeInTheDocument();
+  expect(screen.queryByText(/Please enter a shorter, plain name/)).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+  expect(screen.getByText(/Please enter a shorter, plain name/)).toBeInTheDocument();
+  expect(mocks.register).not.toHaveBeenCalled();
   await userEvent.clear(screen.getByLabelText("Full name"));
   await userEvent.type(screen.getByLabelText("Full name"), "Ada");
   await userEvent.type(screen.getByLabelText("Email"), EMAIL);
@@ -389,6 +470,14 @@ test("editing the name or code after an error clears the error; invalid names ge
 
   await userEvent.click(screen.getByRole("button", { name: "Edit" }));
   await userEvent.type(screen.getByLabelText("Invitation code"), "y");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+  // Editing name also clears an error.
+  await userEvent.clear(screen.getByLabelText("Invitation code"));
+  await userEvent.type(screen.getByLabelText("Invitation code"), CODE);
+  await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+  expect(await screen.findByRole("alert")).toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText("Full name"), "!");
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
@@ -452,4 +541,56 @@ test("onSignedIn replaces the default follow-up: no session lookup, no console.l
   await waitFor(() => expect(onSignedIn).toHaveBeenCalledTimes(1));
   expect(mocks.fetchSession).not.toHaveBeenCalled();
   expect(logSpy).not.toHaveBeenCalled();
+});
+
+test("the register view shows the nehru soot on the right, in the stage's palette", async () => {
+  render(
+    <div className="landing-stage" data-palette="twilight">
+      <DialogHarness mode="register" />
+    </div>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Log in" }));
+  const img = document.querySelector(".landing-dialog-soot-img") as HTMLImageElement;
+  expect(img).toHaveAttribute("data-variant", "nehru");
+  expect(img.getAttribute("src")).toBe("/soots/twilight/nehru-160.webp");
+  expect(img.getAttribute("srcset")).toContain("/soots/twilight/nehru-384.webp 384w");
+});
+
+test("the login view shows the cape soot while waiting, then swaps to blazer on error", async () => {
+  const pending = deferred<{ ok: false; code: "cancelled" }>();
+  mocks.login.mockReturnValue(pending.promise);
+  render(<DialogHarness />);
+  await userEvent.click(screen.getByRole("button", { name: "Log in" }));
+  const waitingImg = document.querySelector(".landing-dialog-soot-img") as HTMLImageElement;
+  expect(waitingImg).toHaveAttribute("data-variant", "cape");
+  expect(waitingImg.getAttribute("src")).toBe("/soots/sumi/cape-160.webp");
+
+  await act(async () => pending.resolve({ ok: false, code: "cancelled" }));
+  await screen.findByRole("alert");
+  const errorImg = document.querySelector(".landing-dialog-soot-img") as HTMLImageElement;
+  expect(errorImg).toHaveAttribute("data-variant", "blazer");
+  // Outside a .landing-stage the sumi palette is used.
+  expect(errorImg.getAttribute("src")).toBe("/soots/sumi/blazer-160.webp");
+});
+
+test("a register error swaps nehru for blazer, and an explicit palette wins", async () => {
+  mocks.register.mockResolvedValue({ ok: false, code: "network" });
+  const user = userEvent.setup();
+  render(
+    <div className="landing-stage" data-palette="sumi">
+      <LoginDialog open mode="register" palette="nocturne" onClose={() => {}} />
+    </div>,
+  );
+  expect(
+    (document.querySelector(".landing-dialog-soot-img") as HTMLImageElement).getAttribute("src"),
+  ).toBe("/soots/nocturne/nehru-160.webp");
+
+  await user.type(screen.getByLabelText("Invitation code"), CODE);
+  await user.type(screen.getByLabelText("Full name"), "Ada");
+  await user.type(screen.getByLabelText("Email"), EMAIL);
+  await user.click(screen.getByRole("button", { name: "Create account" }));
+  await screen.findByRole("alert");
+  expect(
+    (document.querySelector(".landing-dialog-soot-img") as HTMLImageElement).getAttribute("src"),
+  ).toBe("/soots/nocturne/blazer-160.webp");
 });

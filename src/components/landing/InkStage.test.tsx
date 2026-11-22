@@ -122,3 +122,16 @@ test("it uses the real cityscape engine when none is injected", () => {
   );
   expect(container.querySelector("canvas")).toBeInTheDocument();
 });
+
+test("InkSheetPage renders a title without a soot when soot is omitted", () => {
+  mockMotion();
+  const { create } = stub();
+  const { container } = render(
+    <InkSheetPage createCityscape={create} initialPalette="sumi" title="Just a title">
+      <p>body</p>
+    </InkSheetPage>,
+  );
+  expect(screen.getByRole("heading", { name: "Just a title" })).toBeInTheDocument();
+  expect(container.querySelector(".landing-dialog-hero")).not.toHaveAttribute("data-has-soot");
+  expect(container.querySelector(".landing-dialog-soot-img")).toBeNull();
+});

@@ -161,66 +161,86 @@ export function OAuthLogin() {
 
   const app = appName ?? "Pages";
   const signedOut = state.kind === "signin";
+  const isError = state.kind === "error" || state.kind === "missing";
+
+  const sheetTitle =
+    state.kind === "abandoned"
+      ? "Sign-in cancelled"
+      : isError
+        ? `Couldn't sign in to ${app}`
+        : `Sign in to ${app}`;
+
+  const sheetDescription =
+    state.kind === "checking"
+      ? "Checking your sign-in status…"
+      : signedOut
+        ? `Confirm on your device to continue to ${app}.`
+        : state.kind === "working" || state.kind === "redirecting"
+          ? state.approve
+            ? `Taking you back to ${app} now.`
+            : `Letting ${app} know you cancelled.`
+          : state.kind === "abandoned"
+            ? `You can close this tab, or head back to ${app} anytime.`
+            : undefined;
 
   return (
-    <InkSheetPage>
+    <InkSheetPage
+      title={sheetTitle}
+      description={sheetDescription}
+      soot={isError ? "blazer" : "courier"}
+    >
       <div aria-live="polite" className="landing-dialog-form">
-        <h1 className="landing-dialog-title">Signing you in to {app}</h1>
-
         {state.kind === "missing" && (
-          <p role="alert" className="ink-sheet-alert">
-            This sign-in link is missing its request. Go back to {app} and start signing in again.
+          <p role="alert" className="landing-dialog-alert">
+            This sign-in link looks incomplete. Go back to {app} and start signing in again.
           </p>
         )}
 
         {state.kind === "checking" && (
-          <p role="status" className="landing-dialog-desc">
-            Checking your session…
+          <p role="status" className="landing-dialog-status">
+            <span className="landing-dialog-status-row">
+              <span className="landing-dialog-pulse" aria-hidden="true" />
+              Just a moment…
+            </span>
           </p>
         )}
 
         {signedOut && (
-          <>
-            <p role="status" className="landing-dialog-desc">
-              Use your passkey to continue to {app}.
-            </p>
-            <div className="ink-sheet-actions">
-              <button
-                type="button"
-                className="landing-dialog-submit"
-                onClick={() => setState({ kind: "signin", mode: "login", dialog: true })}
-              >
-                Log in
-              </button>
+          <div className="ink-sheet-actions">
+            <button
+              type="button"
+              className="landing-dialog-submit"
+              onClick={() => setState({ kind: "signin", mode: "login", dialog: true })}
+            >
+              Sign in
+            </button>
+            <div className="ink-sheet-links">
               <button
                 type="button"
                 className="landing-dialog-link"
                 onClick={() => setState({ kind: "signin", mode: "register", dialog: true })}
               >
-                New here? Register with an invitation
+                Have an invitation? Create an account
               </button>
               <button type="button" className="landing-dialog-link" onClick={() => void cancel()}>
                 Cancel
               </button>
             </div>
-          </>
+          </div>
         )}
 
         {(state.kind === "working" || state.kind === "redirecting") && (
           <p role="status" className="landing-dialog-status">
-            {state.approve ? `Signing you in to ${app}…` : `Cancelling the sign-in to ${app}…`}
-          </p>
-        )}
-
-        {state.kind === "abandoned" && (
-          <p role="status" className="landing-dialog-desc">
-            Sign-in cancelled. You can close this tab, or go back to {app}.
+            <span className="landing-dialog-status-row">
+              <span className="landing-dialog-pulse" aria-hidden="true" />
+              {state.approve ? `Signing you in to ${app}…` : `Cancelling sign-in to ${app}…`}
+            </span>
           </p>
         )}
 
         {state.kind === "error" && (
           <>
-            <p role="alert" className="ink-sheet-alert">
+            <p role="alert" className="landing-dialog-alert">
               {CONSENT_ERROR_MESSAGES[state.code]}
             </p>
             {!TERMINAL.has(state.code) && (

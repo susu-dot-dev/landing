@@ -445,8 +445,8 @@ test("LandingStage opens the register dialog from the Register link and restores
   );
   const register = screen.getByRole("button", { name: "Register" });
   await userEvent.click(register);
-  expect(screen.getByRole("dialog", { name: "Create your account" })).toBeInTheDocument();
+  expect(screen.getByRole("dialog", { name: "Welcome to susu.dev" })).toBeInTheDocument();
 
-  fireEvent.keyDown(screen.getByRole("dialog", { name: "Create your account" }), { key: "Escape" });
+  fireEvent.keyDown(screen.getByRole("dialog", { name: "Welcome to susu.dev" }), { key: "Escape" });
   expect(document.activeElement).toBe(register);
 });

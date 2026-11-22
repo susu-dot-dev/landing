@@ -81,7 +81,7 @@ test("names the app when the request view is available", async () => {
   mocks.fetchOAuthRequest.mockResolvedValue({ clientName: null, clientHost: "app.susu.dev" });
   renderAt("/oauth/login?request=sealed");
   expect(
-    await screen.findByRole("heading", { name: "Signing you in to app.susu.dev" }),
+    await screen.findByRole("heading", { name: "Sign in to app.susu.dev" }),
   ).toBeInTheDocument();
 });
 
@@ -111,7 +111,7 @@ test("falls back to the stored request when the URL has none", async () => {
 
 test("with no request anywhere it says so and calls nothing", async () => {
   renderAt("/oauth/login");
-  expect(await screen.findByRole("alert")).toHaveTextContent("missing its request");
+  expect(await screen.findByRole("alert")).toHaveTextContent("looks incomplete");
   expect(mocks.fetchSession).not.toHaveBeenCalled();
   expect(mocks.fetchOAuthRequest).not.toHaveBeenCalled();
 });
@@ -124,7 +124,7 @@ test("register switches the dialog to its register view; closing leaves sign-in 
   await userEvent.click(screen.getByRole("button", { name: "close dialog" }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-  await userEvent.click(screen.getByRole("button", { name: /Register with an invitation/ }));
+  await userEvent.click(screen.getByRole("button", { name: /Create an account/ }));
   expect(await screen.findByRole("dialog", { name: "dialog-register" })).toBeInTheDocument();
 
   // Registration does not sign in; the dialog switches to login itself and, once the person
@@ -135,12 +135,12 @@ test("register switches the dialog to its register view; closing leaves sign-in 
   expect(mocks.submitConsent.mock.calls[0]?.[0]).toBe("sealed");
 });
 
-test("the Log in button reopens the login dialog", async () => {
+test("the Sign in button reopens the login dialog", async () => {
   mocks.fetchSession.mockResolvedValue(null);
   renderAt("/oauth/login?request=sealed");
   await screen.findByRole("dialog", { name: "dialog-login" });
   await userEvent.click(screen.getByRole("button", { name: "close dialog" }));
-  await userEvent.click(screen.getByRole("button", { name: "Log in" }));
+  await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
   expect(await screen.findByRole("dialog", { name: "dialog-login" })).toBeInTheDocument();
 });
 
@@ -156,7 +156,7 @@ test("cancelling when a session exists sends approve: false and follows access_d
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(assign).toHaveBeenCalledWith(denied));
   expect(mocks.submitConsent.mock.calls[0]?.slice(0, 2)).toEqual(["sealed", false]);
-  expect(screen.getByText("Cancelling the sign-in to Pages…")).toBeInTheDocument();
+  expect(screen.getByText("Cancelling sign-in to Pages…")).toBeInTheDocument();
 });
 
 test("cancel with no session explains that nothing was sent", async () => {

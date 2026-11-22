@@ -17,13 +17,16 @@ export function OAuthError() {
     : GENERIC_OAUTH_ERROR;
 
   return (
-    <InkSheetPage>
+    <InkSheetPage
+      title="Sign-in couldn't be completed"
+      description="Something got in the way before we could send you back."
+      soot="blazer"
+    >
       <div className="landing-dialog-form">
-        <h1 className="landing-dialog-title">Sign-in couldn't be completed</h1>
-        <p role="alert" className="ink-sheet-alert">
+        <p role="alert" className="landing-dialog-alert">
           {message}
         </p>
-        <Link to="/" className="landing-dialog-link">
+        <Link to="/" className="landing-dialog-link ink-sheet-home-link">
           Back to susu.dev
         </Link>
       </div>

@@ -135,6 +135,16 @@ export function InkBackdrop({
   );
 }
 
+export type SootVariant = "nehru" | "blazer" | "courier" | "cape";
+
+export function sootSrc(palette: PaletteKey, variant: SootVariant): string {
+  return `/soots/${palette}/${variant}-160.webp`;
+}
+
+export function sootSrcSet(palette: PaletteKey, variant: SootVariant): string {
+  return [64, 160, 384].map((w) => `/soots/${palette}/${variant}-${w}.webp ${w}w`).join(", ");
+}
+
 /**
  * A full-page stage for the OAuth pages: the same backdrop as the landing page with a centred
  * ink-and-paper sheet over it, in a palette picked the same way (never the same twice running).
@@ -142,10 +152,16 @@ export function InkBackdrop({
 export function InkSheetPage({
   createCityscape,
   initialPalette,
+  title,
+  description,
+  soot,
   children,
 }: {
   createCityscape?: CityscapeFactory;
   initialPalette?: PaletteKey;
+  title?: string;
+  description?: string;
+  soot?: SootVariant;
   children: ReactNode;
 }) {
   const paletteRef = useRef<PaletteKey | null>(null);
@@ -156,7 +172,42 @@ export function InkSheetPage({
     <div className="landing-stage" data-palette={palette}>
       <InkBackdrop palette={palette} createCityscape={createCityscape} />
       <main className="landing-stage-content ink-sheet-layout">
-        <div className="ink-sheet">{children}</div>
+        <div className="ink-sheet">
+          <div className="landing-dialog-sheet">
+            {title !== undefined ? (
+              <>
+                <div className="landing-dialog-topbar">
+                  <span className="landing-dialog-brand" aria-hidden="true">
+                    <span className="landing-dialog-seal" />
+                    susu.dev
+                  </span>
+                </div>
+                <div className="landing-dialog-hero" data-has-soot={soot ? "true" : undefined}>
+                  <div className="landing-dialog-heading">
+                    <h1 className="landing-dialog-title">{title}</h1>
+                    {description && <p className="landing-dialog-desc">{description}</p>}
+                  </div>
+                  {soot && (
+                    <div className="landing-dialog-soot" aria-hidden="true">
+                      <img
+                        key={soot}
+                        className="landing-dialog-soot-img"
+                        src={sootSrc(palette, soot)}
+                        srcSet={sootSrcSet(palette, soot)}
+                        sizes="(max-width: 480px) 84px, 112px"
+                        alt=""
+                        data-variant={soot}
+                      />
+                    </div>
+                  )}
+                </div>
+                <div className="landing-dialog-body">{children}</div>
+              </>
+            ) : (
+              <div className="landing-dialog-body">{children}</div>
+            )}
+          </div>
+        </div>
       </main>
     </div>
   );

@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { PaletteKey } from "@/canvas/types";
 import { login } from "@/lib/login";
 import { LOGIN_ERROR_MESSAGES, REGISTER_ERROR_MESSAGES } from "@/lib/passkeyMessages";
 import {
@@ -17,11 +18,10 @@ import {
   isValidCode,
   isValidEmail,
   isValidName,
-  MAX_EMAIL_BYTES,
-  MAX_NAME_BYTES,
   register,
 } from "@/lib/register";
 import { fetchSession, fetchUserName } from "@/lib/session";
+import { type SootVariant, sootSrc, sootSrcSet } from "./InkStage";
 
 export interface LoginDialogProps {
   open: boolean;
@@ -35,6 +35,8 @@ export interface LoginDialogProps {
    */
   onSignedIn?: () => void;
   triggerRef?: RefObject<HTMLButtonElement | null>;
+  /** Palette of the soot sprite. Defaults to the enclosing stage's palette, else sumi. */
+  palette?: PaletteKey;
 }
 
 export type View = "login" | "register";
@@ -44,10 +46,26 @@ type Status = { kind: "idle" } | { kind: "waiting" } | { kind: "error"; message:
 
 const IDLE: Status = { kind: "idle" };
 
+const PALETTES: readonly PaletteKey[] = ["sumi", "twilight", "nocturne"];
+
 /** The code is shown as a prefix and a few trailing characters, never in full. */
 function maskCode(code: string): string {
   const tail = code.trim().slice(-4);
   return `${INVITE_CODE_PREFIX}••••${tail}`;
+}
+
+function CheckIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M3.25 8.5 6.5 11.75 13 4.75"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
 }
 
 export function LoginDialog({
@@ -56,8 +74,12 @@ export function LoginDialog({
   onClose,
   onSignedIn,
   triggerRef,
+  palette: paletteProp,
 }: LoginDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const codeInputRef = useRef<HTMLInputElement | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const emailInputRef = useRef<HTMLInputElement | null>(null);
   const wasOpenRef = useRef(false);
   // Guards against starting a second ceremony while one is in flight.
   const inFlightRef = useRef(false);
@@ -80,6 +102,7 @@ export function LoginDialog({
   const emailId = useId();
 
   const [view, setView] = useState<View>("login");
+  const [stagePalette, setStagePalette] = useState<PaletteKey>("sumi");
   const [status, setStatus] = useState<Status>(IDLE);
   const [notice, setNotice] = useState("");
 
@@ -88,6 +111,8 @@ export function LoginDialog({
   const [email, setEmail] = useState("");
   // Whether the code field is expanded. It collapses once the code has the right shape.
   const [editingCode, setEditingCode] = useState(true);
+  const [codeTouched, setCodeTouched] = useState(false);
+  const [submitAttempted, setSubmitAttempted] = useState(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -145,8 +170,10 @@ export function LoginDialog({
     setName("");
     setEmail("");
     setEditingCode(true);
+    setCodeTouched(false);
+    setSubmitAttempted(false);
     setStatus(IDLE);
-    setNotice("Account created. Log in with your passkey to continue.");
+    setNotice("You're all set! Sign in to continue.");
     setView("login");
   }, [code, name, email]);
 
@@ -156,6 +183,8 @@ export function LoginDialog({
 
     if (open) {
       wasOpenRef.current = true;
+      const stage = dialog.closest<HTMLElement>(".landing-stage")?.dataset.palette;
+      setStagePalette(PALETTES.find((key) => key === stage) ?? "sumi");
       setView(modeRef.current);
       setNotice("");
       setStatus(IDLE);
@@ -164,7 +193,11 @@ export function LoginDialog({
       } else {
         dialog.setAttribute("open", "");
       }
-      if (modeRef.current === "login") void runLogin();
+      if (modeRef.current === "login") {
+        void runLogin();
+      } else {
+        queueMicrotask(() => codeInputRef.current?.focus());
+      }
     } else {
       if (dialog.open) {
         if (typeof dialog.close === "function") {
@@ -177,6 +210,8 @@ export function LoginDialog({
       setName("");
       setEmail("");
       setEditingCode(true);
+      setCodeTouched(false);
+      setSubmitAttempted(false);
       if (wasOpenRef.current) {
         wasOpenRef.current = false;
         triggerRefRef.current?.current?.focus();
@@ -207,6 +242,11 @@ export function LoginDialog({
     if (status.kind === "error") setStatus(IDLE);
   };
 
+  const handleNameChange = (value: string) => {
+    setName(value);
+    if (status.kind === "error") setStatus(IDLE);
+  };
+
   const handleEmailChange = (value: string) => {
     setEmail(value);
     if (status.kind === "error") setStatus(IDLE);
@@ -214,26 +254,89 @@ export function LoginDialog({
 
   // Once the code looks right, tuck the field away.
   const handleCodeBlur = () => {
+    if (code.trim() !== "") setCodeTouched(true);
     if (isValidCode(code)) setEditingCode(false);
+  };
+
+  const handleCodeKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== "Enter") return;
+    const value = event.currentTarget.value;
+    if (isValidCode(value) && name === "") {
+      event.preventDefault();
+      queueMicrotask(() => nameInputRef.current?.focus());
+    } else if (!isValidCode(value)) {
+      event.preventDefault();
+      if (value.trim() !== "") setCodeTouched(true);
+    }
+  };
+
+  const handleNameKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter" && isValidName(event.currentTarget.value) && email === "") {
+      event.preventDefault();
+      emailInputRef.current?.focus();
+    }
+  };
+
+  const handleEditCode = () => {
+    setEditingCode(true);
+    queueMicrotask(() => codeInputRef.current?.focus());
   };
 
   const handleRegisterSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    setSubmitAttempted(true);
+    if (!isValidCode(code)) {
+      setEditingCode(true);
+      queueMicrotask(() => codeInputRef.current?.focus());
+      return;
+    }
+    if (!isValidName(name)) {
+      nameInputRef.current?.focus();
+      return;
+    }
+    if (!isValidEmail(email)) {
+      emailInputRef.current?.focus();
+      return;
+    }
     void runRegister();
   };
 
   const waiting = status.kind === "waiting";
+  const trimmedCode = code.trim();
   const codeValid = isValidCode(code);
   const codeCollapsed = codeValid && !editingCode;
-  const nameFilled = name !== "";
-  const emailValid = isValidEmail(email);
-  const canRegister = codeValid && isValidName(name) && emailValid && !waiting;
+  const codePrefixBroken =
+    trimmedCode !== "" &&
+    !INVITE_CODE_PREFIX.startsWith(trimmedCode) &&
+    !trimmedCode.startsWith(INVITE_CODE_PREFIX);
+  const codeHasBadChars =
+    trimmedCode.startsWith(INVITE_CODE_PREFIX) &&
+    trimmedCode.length > INVITE_CODE_PREFIX.length &&
+    !codeValid;
+  const showCodeHint =
+    !codeValid &&
+    (submitAttempted ||
+      (trimmedCode !== "" && (codeTouched || codePrefixBroken || codeHasBadChars)));
 
-  const title = view === "login" ? "Sign in to susu.dev" : "Create your account";
+  const showDetails = codeValid || name !== "" || email !== "" || status.kind !== "idle";
+  const nameValid = isValidName(name);
+  const showNameHint = submitAttempted && !nameValid;
+  const emailValid = isValidEmail(email);
+  const showEmailHint = submitAttempted && !emailValid;
+
+  const sootPalette = paletteProp ?? stagePalette;
+  const sootVariant: SootVariant =
+    status.kind === "error" ? "blazer" : view === "login" ? "cape" : "nehru";
+
+  const title = view === "login" ? "Sign in to susu.dev" : "Welcome to susu.dev";
   const description =
     view === "login"
-      ? "Use your passkey to continue."
-      : "Accounts use a passkey. You'll need an invitation.";
+      ? notice !== ""
+        ? "Your account is ready. Confirm on your device to sign in."
+        : "Confirm on your device to continue."
+      : showDetails
+        ? "Add your name and email to finish setting up your account."
+        : "susu.dev is invite-only. Enter your invitation code to get started.";
 
   return (
     <dialog
@@ -245,9 +348,24 @@ export function LoginDialog({
       onKeyDown={handleKeyDown}
       onClick={handleBackdropClick}
     >
-      <div className="landing-dialog-inner">
-        <div className="landing-dialog-header">
-          <div>
+      <div className="landing-dialog-sheet">
+        <div className="landing-dialog-topbar">
+          <span className="landing-dialog-brand" aria-hidden="true">
+            <span className="landing-dialog-seal" />
+            susu.dev
+          </span>
+          <button
+            type="button"
+            className="landing-dialog-close"
+            aria-label={view === "login" ? "Close sign in dialog" : "Close registration dialog"}
+            onClick={onClose}
+          >
+            <span aria-hidden="true">×</span>
+          </button>
+        </div>
+
+        <div className="landing-dialog-hero" data-has-soot="true">
+          <div className="landing-dialog-heading">
             <h2 id={titleId} className="landing-dialog-title">
               {title}
             </h2>
@@ -255,155 +373,212 @@ export function LoginDialog({
               {description}
             </p>
           </div>
-          <button
-            type="button"
-            className="landing-dialog-close"
-            aria-label="Close sign in dialog"
-            onClick={onClose}
-          >
-            <span aria-hidden="true">×</span>
-          </button>
+
+          <div className="landing-dialog-soot" aria-hidden="true">
+            <img
+              key={sootVariant}
+              className="landing-dialog-soot-img"
+              src={sootSrc(sootPalette, sootVariant)}
+              srcSet={sootSrcSet(sootPalette, sootVariant)}
+              sizes="(max-width: 480px) 84px, 112px"
+              alt=""
+              data-variant={sootVariant}
+            />
+          </div>
         </div>
 
-        {view === "login" ? (
-          <div className="landing-dialog-form">
-            {notice !== "" && (
-              <p role="status" className="landing-dialog-notice">
-                {notice}
-              </p>
-            )}
+        <div className="landing-dialog-body">
+          {view === "login" ? (
+            <div className="landing-dialog-form">
+              {notice !== "" && (
+                <p role="status" className="landing-dialog-notice">
+                  <span className="landing-code-check" aria-hidden="true">
+                    <CheckIcon />
+                  </span>
+                  <span>{notice}</span>
+                </p>
+              )}
 
-            {status.kind === "waiting" && (
-              <p role="status" aria-live="polite" className="landing-dialog-status">
-                Waiting for your passkey…
-                <span className="landing-dialog-hint">
-                  Follow the prompt from your browser or passkey provider.
-                </span>
-              </p>
-            )}
+              {status.kind === "waiting" && (
+                <p role="status" aria-live="polite" className="landing-dialog-status">
+                  <span className="landing-dialog-status-row">
+                    <span className="landing-dialog-pulse" aria-hidden="true" />
+                    Waiting for confirmation…
+                  </span>
+                  <span className="landing-dialog-hint">
+                    Follow the prompt from your browser or device.
+                  </span>
+                </p>
+              )}
 
-            {status.kind === "error" && (
-              <p role="alert" className="landing-dialog-status landing-dialog-error">
-                {status.message}
-              </p>
-            )}
+              {status.kind === "error" && (
+                <p role="alert" className="landing-dialog-alert">
+                  {status.message}
+                </p>
+              )}
 
-            {status.kind !== "waiting" && (
-              <button type="button" className="landing-dialog-submit" onClick={() => runLogin()}>
-                {status.kind === "error" ? "Try again" : "Log in"}
-              </button>
-            )}
-          </div>
-        ) : (
-          <form className="landing-dialog-form" onSubmit={handleRegisterSubmit} noValidate>
-            {codeCollapsed ? (
-              <div className="landing-field">
-                <span className="landing-field-label">Invitation code</span>
-                <div className="landing-code-summary">
-                  <span className="landing-code-masked">{maskCode(code)}</span>
-                  <button
-                    type="button"
-                    className="landing-dialog-link"
-                    disabled={waiting}
-                    onClick={() => setEditingCode(true)}
-                  >
-                    Edit
+              {status.kind !== "waiting" && (
+                <button type="button" className="landing-dialog-submit" onClick={() => runLogin()}>
+                  {status.kind === "error" ? "Try again" : "Sign in"}
+                </button>
+              )}
+            </div>
+          ) : (
+            <form className="landing-dialog-form" onSubmit={handleRegisterSubmit} noValidate>
+              {codeCollapsed ? (
+                <div className="landing-field">
+                  <span className="landing-field-label">Invitation code</span>
+                  <div className="landing-code-summary">
+                    <span className="landing-code-badge">
+                      <span className="landing-code-check" aria-hidden="true">
+                        <CheckIcon />
+                      </span>
+                      <span className="landing-code-masked">{maskCode(code)}</span>
+                    </span>
+                    <button
+                      type="button"
+                      className="landing-dialog-link"
+                      disabled={waiting}
+                      onClick={handleEditCode}
+                    >
+                      Edit
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="landing-field">
+                  <label htmlFor={codeId} className="landing-field-label">
+                    Invitation code
+                  </label>
+                  <div className="landing-input-wrap">
+                    <input
+                      ref={codeInputRef}
+                      id={codeId}
+                      name="invitation-code"
+                      type="text"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder={`${INVITE_CODE_PREFIX}…`}
+                      className="landing-field-input landing-field-input-code"
+                      value={code}
+                      disabled={waiting}
+                      onChange={(event) => handleCodeChange(event.target.value)}
+                      onBlur={handleCodeBlur}
+                      onKeyDown={handleCodeKeyDown}
+                    />
+                    <span
+                      className="landing-field-check"
+                      data-valid={codeValid ? "true" : undefined}
+                      aria-hidden="true"
+                    >
+                      <CheckIcon />
+                    </span>
+                  </div>
+                  {showCodeHint && (
+                    <span className="landing-field-hint">
+                      Invitation codes start with {INVITE_CODE_PREFIX} and use only letters,
+                      numbers, hyphens, or underscores.
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {showDetails && (
+                <div className="landing-register-details">
+                  <div className="landing-field">
+                    <label htmlFor={nameId} className="landing-field-label">
+                      Full name
+                    </label>
+                    <div className="landing-input-wrap">
+                      <input
+                        ref={nameInputRef}
+                        id={nameId}
+                        name="name"
+                        type="text"
+                        autoComplete="name"
+                        className="landing-field-input"
+                        value={name}
+                        disabled={waiting}
+                        onChange={(event) => handleNameChange(event.target.value)}
+                        onKeyDown={handleNameKeyDown}
+                      />
+                      <span
+                        className="landing-field-check"
+                        data-valid={nameValid ? "true" : undefined}
+                        aria-hidden="true"
+                      >
+                        <CheckIcon />
+                      </span>
+                    </div>
+                    {showNameHint && (
+                      <span className="landing-field-hint">
+                        {name.trim() === ""
+                          ? "Please enter your name."
+                          : "Please enter a shorter, plain name without invisible characters."}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="landing-field">
+                    <label htmlFor={emailId} className="landing-field-label">
+                      Email
+                    </label>
+                    <div className="landing-input-wrap">
+                      <input
+                        ref={emailInputRef}
+                        id={emailId}
+                        name="email"
+                        type="email"
+                        autoComplete="email"
+                        inputMode="email"
+                        spellCheck={false}
+                        className="landing-field-input"
+                        value={email}
+                        disabled={waiting}
+                        onChange={(event) => handleEmailChange(event.target.value)}
+                      />
+                      <span
+                        className="landing-field-check"
+                        data-valid={emailValid ? "true" : undefined}
+                        aria-hidden="true"
+                      >
+                        <CheckIcon />
+                      </span>
+                    </div>
+                    {showEmailHint && (
+                      <span className="landing-field-hint">
+                        Enter a valid email address like name@example.com.
+                      </span>
+                    )}
+                  </div>
+
+                  {status.kind === "waiting" && (
+                    <p role="status" aria-live="polite" className="landing-dialog-status">
+                      <span className="landing-dialog-status-row">
+                        <span className="landing-dialog-pulse" aria-hidden="true" />
+                        Confirm on your device…
+                      </span>
+                      <span className="landing-dialog-hint">
+                        Follow the prompt from your browser or device to finish setting up your
+                        account.
+                      </span>
+                    </p>
+                  )}
+
+                  {status.kind === "error" && (
+                    <p role="alert" className="landing-dialog-alert">
+                      {status.message}
+                    </p>
+                  )}
+
+                  <button type="submit" className="landing-dialog-submit" disabled={waiting}>
+                    {status.kind === "error" ? "Try again" : "Create account"}
                   </button>
                 </div>
-              </div>
-            ) : (
-              <div className="landing-field">
-                <label htmlFor={codeId} className="landing-field-label">
-                  Invitation code
-                </label>
-                <input
-                  id={codeId}
-                  name="invitation-code"
-                  type="text"
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder={`${INVITE_CODE_PREFIX}…`}
-                  className="landing-field-input"
-                  value={code}
-                  disabled={waiting}
-                  onChange={(event) => handleCodeChange(event.target.value)}
-                  onBlur={handleCodeBlur}
-                />
-                {code.trim() !== "" && !codeValid && (
-                  <span className="landing-field-hint">
-                    Invitation codes start with {INVITE_CODE_PREFIX} and contain only letters,
-                    digits, - and _.
-                  </span>
-                )}
-              </div>
-            )}
-
-            <div className="landing-field">
-              <label htmlFor={nameId} className="landing-field-label">
-                Full name
-              </label>
-              <input
-                id={nameId}
-                name="name"
-                type="text"
-                autoComplete="name"
-                className="landing-field-input"
-                value={name}
-                disabled={waiting}
-                onChange={(event) => setName(event.target.value)}
-              />
-              {nameFilled && !isValidName(name) && (
-                <span className="landing-field-hint">
-                  Names can be up to {MAX_NAME_BYTES} bytes, with no control or invisible
-                  characters.
-                </span>
               )}
-            </div>
-
-            <div className="landing-field">
-              <label htmlFor={emailId} className="landing-field-label">
-                Email
-              </label>
-              <input
-                id={emailId}
-                name="email"
-                type="email"
-                autoComplete="email"
-                inputMode="email"
-                spellCheck={false}
-                className="landing-field-input"
-                value={email}
-                disabled={waiting}
-                onChange={(event) => handleEmailChange(event.target.value)}
-              />
-              {email.trim() !== "" && !emailValid && (
-                <span className="landing-field-hint">
-                  Use an address like name@example.com: ASCII only, up to {MAX_EMAIL_BYTES} bytes,
-                  no ampersand.
-                </span>
-              )}
-            </div>
-
-            {status.kind === "waiting" && (
-              <p role="status" aria-live="polite" className="landing-dialog-status">
-                Waiting for your passkey…
-                <span className="landing-dialog-hint">
-                  Follow the prompt from your browser or passkey provider to save a new passkey.
-                </span>
-              </p>
-            )}
-
-            {status.kind === "error" && (
-              <p role="alert" className="landing-dialog-status landing-dialog-error">
-                {status.message}
-              </p>
-            )}
-
-            <button type="submit" className="landing-dialog-submit" disabled={!canRegister}>
-              {status.kind === "error" ? "Try again" : "Create account"}
-            </button>
-          </form>
-        )}
+            </form>
+          )}
+        </div>
       </div>
     </dialog>
   );

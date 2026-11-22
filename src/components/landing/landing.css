@@ -32,6 +32,11 @@
   --sheet-ink: #1b1917;
   --sheet-muted: #5f584d;
   --sheet-border: rgba(27, 25, 23, 0.78);
+  --sheet-rule: rgba(27, 25, 23, 0.16);
+  --sheet-input-bg: rgba(27, 25, 23, 0.035);
+  --sheet-input-border: rgba(27, 25, 23, 0.22);
+  --sheet-shadow-offset: rgba(20, 20, 20, 0.16);
+  --sheet-valid: #2e6b4e;
 
   --studio-bg: rgba(246, 239, 226, 0.88);
   --studio-ink: #1e1b18;
@@ -71,6 +76,11 @@
   --sheet-ink: #161d2b;
   --sheet-muted: #4b5568;
   --sheet-border: rgba(22, 29, 43, 0.72);
+  --sheet-rule: rgba(22, 29, 43, 0.16);
+  --sheet-input-bg: rgba(22, 29, 43, 0.04);
+  --sheet-input-border: rgba(22, 29, 43, 0.22);
+  --sheet-shadow-offset: rgba(14, 20, 34, 0.18);
+  --sheet-valid: #2a6f5b;
 
   --studio-bg: rgba(232, 237, 244, 0.88);
   --studio-ink: #161d2b;
@@ -102,6 +112,11 @@
   --sheet-ink: #ebe6d8;
   --sheet-muted: #98a4b2;
   --sheet-border: rgba(235, 230, 216, 0.55);
+  --sheet-rule: rgba(235, 230, 216, 0.15);
+  --sheet-input-bg: rgba(235, 230, 216, 0.05);
+  --sheet-input-border: rgba(235, 230, 216, 0.2);
+  --sheet-shadow-offset: rgba(4, 7, 12, 0.42);
+  --sheet-valid: #6ec49e;
 
   --studio-bg: rgba(20, 29, 40, 0.88);
   --studio-ink: #ebe6d8;
@@ -377,11 +392,11 @@
   color: #ffd9a0;
 }
 
-/* Native <dialog> Ink & Paper Login Modal (matches prototype sheet) */
+/* Native <dialog> Ink & Paper Modal (unified studio sheet) */
 .landing-dialog {
   margin: auto;
   padding: 0;
-  width: min(92vw, 370px);
+  width: min(92vw, 468px);
   max-height: 90dvh;
   overflow-y: auto;
   border-radius: 0;
@@ -390,8 +405,23 @@
   color: var(--sheet-ink);
   box-shadow:
     0 24px 60px rgba(0, 0, 0, 0.35),
-    6px 6px 0 rgba(20, 20, 20, 0.16);
+    6px 6px 0 var(--sheet-shadow-offset);
   font-family: var(--font-ui);
+}
+
+.landing-dialog[open] {
+  animation: landing-dialog-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes landing-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .landing-dialog::backdrop {
@@ -399,36 +429,53 @@
   backdrop-filter: blur(4px);
 }
 
-.landing-dialog-inner {
+.landing-dialog-sheet {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 1rem;
-  padding: 34px 30px 28px;
+  isolation: isolate;
 }
 
-.landing-dialog-header {
+/* Subtle cotton-paper grain matching the landing stage */
+.landing-dialog-sheet::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: var(--grain-opacity);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.9'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 160px 160px;
+}
+
+.landing-dialog-topbar {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  padding: 20px 24px 0 32px;
 }
 
-.landing-dialog-title {
-  margin: 0;
+.landing-dialog-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font-family: var(--font-editorial);
-  font-size: 1.9rem;
+  font-size: 0.95rem;
   font-style: italic;
   font-weight: 600;
-  line-height: 1.15;
-  color: var(--sheet-ink);
+  letter-spacing: 0.08em;
+  color: var(--sheet-muted);
 }
 
-.landing-dialog-desc {
-  margin: 6px 0 0;
-  font-family: var(--font-ui);
-  font-size: 12.5px;
-  color: var(--sheet-muted);
+/* Miniature version of the landing button's artist ink seal */
+.landing-dialog-seal {
+  width: 7px;
+  height: 7px;
+  border-radius: 1.5px;
+  background: var(--accent);
+  transform: rotate(7deg);
+  flex-shrink: 0;
 }
 
 .landing-dialog-close {
@@ -441,7 +488,7 @@
   border: none;
   background-color: transparent;
   color: var(--sheet-muted);
-  font-size: 18px;
+  font-size: 20px;
   line-height: 1;
   cursor: pointer;
   transition: color 0.2s ease;
@@ -451,50 +498,226 @@
   color: var(--accent);
 }
 
+/* Full-width greeting hero; the soot sprite rests directly on the bottom ink rule */
+.landing-dialog-hero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 10px 32px 0;
+  border-bottom: 1px solid var(--sheet-rule);
+}
+
+.landing-dialog-heading {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-bottom: 20px;
+}
+
+.landing-dialog-soot {
+  flex: 0 0 108px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  margin-bottom: 1px;
+  margin-right: -4px;
+}
+
+.landing-dialog-soot-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: contain;
+  animation: landing-soot-pop 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes landing-soot-pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.landing-dialog-title {
+  margin: 0;
+  font-family: var(--font-editorial);
+  font-size: 1.95rem;
+  font-style: italic;
+  font-weight: 600;
+  line-height: 1.12;
+  color: var(--sheet-ink);
+}
+
+.landing-dialog-desc {
+  margin: 8px 0 0;
+  font-family: var(--font-ui);
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--sheet-muted);
+}
+
+.landing-dialog-body {
+  padding: 24px 32px 30px;
+}
+
 .landing-dialog-form {
   display: flex;
   flex-direction: column;
-  gap: 15px;
+  gap: 18px;
+}
+
+.landing-register-details {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  animation: landing-fields-reveal 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes landing-fields-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .landing-field {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
 }
 
 .landing-field-label {
   font-family: var(--font-ui);
-  font-size: 11.5px;
-  letter-spacing: 0.04em;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--sheet-muted);
 }
 
+.landing-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
 .landing-field-input {
+  width: 100%;
   font-family: var(--font-editorial);
-  font-size: 1.15rem;
-  padding: 9px 2px;
-  border: none;
+  font-size: 1.18rem;
+  padding: 10px 36px 10px 12px;
+  border: 1px solid var(--sheet-input-border);
   border-bottom: 1.5px solid var(--sheet-border);
-  background: transparent;
+  border-radius: 2px 2px 0 0;
+  background: var(--sheet-input-bg);
   color: var(--sheet-ink);
-  transition: border-color 0.2s ease;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease;
+}
+
+.landing-field-input::placeholder {
+  color: var(--sheet-muted);
+  opacity: 0.65;
+}
+
+.landing-field-input-code {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 0.92rem;
+  letter-spacing: 0.02em;
+  padding: 11px 36px 11px 12px;
+}
+
+.landing-field-check {
+  position: absolute;
+  right: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sheet-valid);
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.8);
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.landing-field-check[data-valid="true"] {
+  opacity: 1;
+  transform: scale(1);
 }
 
 .landing-field-input:focus {
+  border-color: var(--accent);
   border-bottom-color: var(--accent);
+  outline: none;
+}
+
+.landing-field-input:disabled {
+  opacity: 0.6;
+}
+
+.landing-field-hint {
+  font-family: var(--font-ui);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--sheet-muted);
+}
+
+.landing-code-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 10px 12px;
+  border: 1px solid var(--sheet-rule);
+  border-radius: 2px;
+  background: var(--sheet-input-bg);
+}
+
+.landing-code-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.landing-code-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sheet-valid);
+  flex-shrink: 0;
+}
+
+.landing-code-masked {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 0.88rem;
+  color: var(--sheet-ink);
+  overflow-wrap: anywhere;
 }
 
 .landing-dialog-submit {
-  margin-top: 8px;
-  padding: 12px 16px;
+  margin-top: 4px;
+  width: 100%;
+  padding: 12px 18px;
   border: 1.6px solid var(--sheet-border);
   background: var(--sheet-ink);
   color: var(--sheet-bg);
   font-family: var(--font-editorial);
-  font-size: 1.2rem;
+  font-size: 1.22rem;
   font-style: italic;
+  font-weight: 600;
   letter-spacing: 0.08em;
   cursor: pointer;
   transition:
@@ -511,37 +734,8 @@
   transform: translateY(-1px);
 }
 
-.landing-dialog-status {
-  margin: 2px 0 0;
-  min-height: 18px;
-  font-family: var(--font-ui);
-  font-size: 12px;
-  color: var(--accent);
-}
-
-.landing-dialog-status {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.landing-dialog-hint {
-  color: var(--sheet-muted);
-}
-
-.landing-dialog-error {
-  min-height: 0;
-}
-
-.landing-dialog-notice {
-  margin: 0;
-  font-family: var(--font-ui);
-  font-size: 12.5px;
-  color: var(--sheet-ink);
-}
-
 .landing-dialog-submit:disabled {
-  opacity: 0.45;
+  opacity: 0.42;
   cursor: not-allowed;
   transform: none;
 }
@@ -553,30 +747,77 @@
   transform: none;
 }
 
-.landing-field-hint {
-  font-family: var(--font-ui);
-  font-size: 11.5px;
-  color: var(--sheet-muted);
-}
-
-.landing-field-input:disabled {
-  opacity: 0.6;
-}
-
-.landing-code-summary {
+.landing-dialog-status {
+  margin: 0;
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 9px 2px;
-  border-bottom: 1.5px solid var(--sheet-border);
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--accent);
+  background: var(--sheet-input-bg);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  color: var(--sheet-ink);
 }
 
-.landing-code-masked {
-  font-family: var(--font-editorial);
-  font-size: 1.05rem;
+.landing-dialog-status-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+
+.landing-dialog-pulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 1.5px;
+  background: var(--accent);
+  transform: rotate(7deg);
+  flex-shrink: 0;
+  animation: landing-seal-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes landing-seal-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: rotate(7deg) scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: rotate(7deg) scale(0.85);
+  }
+}
+
+.landing-dialog-hint {
+  font-size: 12.5px;
+  line-height: 1.45;
   color: var(--sheet-muted);
-  overflow-wrap: anywhere;
+}
+
+.landing-dialog-alert {
+  margin: 0;
+  padding: 6px 0 6px 12px;
+  border-left: 3px solid var(--accent);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--sheet-ink);
+}
+
+.landing-dialog-notice {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--sheet-rule);
+  border-radius: 2px;
+  background: var(--sheet-input-bg);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--sheet-ink);
 }
 
 .landing-dialog-link {
@@ -600,6 +841,30 @@
   cursor: not-allowed;
 }
 
+@media (max-width: 480px) {
+  .landing-dialog-topbar {
+    padding: 16px 16px 0 22px;
+  }
+
+  .landing-dialog-hero {
+    margin: 8px 22px 0;
+    gap: 12px;
+  }
+
+  .landing-dialog-soot {
+    flex-basis: 84px;
+    margin-bottom: 1px;
+  }
+
+  .landing-dialog-title {
+    font-size: 1.65rem;
+  }
+
+  .landing-dialog-body {
+    padding: 20px 22px 24px;
+  }
+}
+
 /* The OAuth pages: the landing backdrop with the dialog's paper sheet centred over it. It is
    the same sheet as .landing-dialog (border, offset shadow, italic serif title), just inline
    rather than modal, so the two read as one product. */
@@ -613,17 +878,14 @@
 
 .ink-sheet {
   pointer-events: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-  width: min(92vw, 420px);
-  padding: 34px 30px 28px;
+  width: min(92vw, 468px);
+  padding: 0;
   border: 2px solid var(--sheet-border);
   background-color: var(--sheet-bg);
   color: var(--sheet-ink);
   box-shadow:
     0 24px 60px rgba(0, 0, 0, 0.35),
-    6px 6px 0 rgba(20, 20, 20, 0.16);
+    6px 6px 0 var(--sheet-shadow-offset);
   font-family: var(--font-ui);
 }
 
@@ -644,11 +906,18 @@
 .ink-sheet-actions {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 14px;
 }
 
-/* A plain link-styled action, e.g. Cancel, under the main button. */
-.ink-sheet-actions .landing-dialog-link {
+.ink-sheet-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.ink-sheet-home-link {
   align-self: flex-start;
 }
 
@@ -673,6 +942,12 @@
   outline: 2.5px dashed var(--focus-ring);
   outline-offset: 5px;
   box-shadow: 0 0 0 4px var(--focus-halo);
+}
+
+.landing-dialog .landing-field-input:focus-visible {
+  outline: 2px dashed var(--focus-ring);
+  outline-offset: 2px;
+  box-shadow: none;
 }
 
 /* Respect user preference for reduced motion */
