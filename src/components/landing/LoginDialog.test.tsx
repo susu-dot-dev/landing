@@ -594,3 +594,36 @@ test("a register error swaps nehru for blazer, and an explicit palette wins", as
     (document.querySelector(".landing-dialog-soot-img") as HTMLImageElement).getAttribute("src"),
   ).toBe("/soots/nocturne/blazer-160.webp");
 });
+
+test("opening register with a valid initialCode collapses the code, focuses Full name, and submits it", async () => {
+  mocks.register.mockResolvedValue({ ok: true, userId: "u1", role: "member" });
+  const user = userEvent.setup();
+  render(<LoginDialog open mode="register" initialCode={`  ${CODE}  `} onClose={() => {}} />);
+
+  expect(screen.getByRole("dialog", { name: "Welcome to susu.dev" })).toBeInTheDocument();
+  expect(screen.queryByLabelText("Invitation code")).not.toBeInTheDocument();
+  expect(screen.getByText("susu_inv_••••xxxx")).toBeInTheDocument();
+  expect(screen.queryByText(CODE)).not.toBeInTheDocument();
+
+  const nameInput = screen.getByLabelText("Full name");
+  await waitFor(() => expect(document.activeElement).toBe(nameInput));
+
+  await user.type(nameInput, "Ada Lovelace");
+  await user.type(screen.getByLabelText("Email"), EMAIL);
+  await user.click(screen.getByRole("button", { name: "Create account" }));
+
+  expect(mocks.register).toHaveBeenCalledWith({
+    code: CODE,
+    name: "Ada Lovelace",
+    email: EMAIL,
+  });
+});
+
+test("opening register with an invalid initialCode keeps the code input expanded with a hint", async () => {
+  render(<LoginDialog open mode="register" initialCode="bad-code" onClose={() => {}} />);
+
+  const codeInput = screen.getByLabelText("Invitation code");
+  expect(codeInput).toHaveValue("bad-code");
+  expect(screen.getByText(/Invitation codes start with susu_inv_/)).toBeInTheDocument();
+  await waitFor(() => expect(document.activeElement).toBe(codeInput));
+});

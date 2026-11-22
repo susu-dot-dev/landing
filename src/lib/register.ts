@@ -1,3 +1,5 @@
+import { apiUrl } from "./api";
+
 /**
  * Client for authsu's passkey registration (see authsu docs/registration_design.md
  * and docs/invitations_design.md).
@@ -83,6 +85,22 @@ export const normalizeCode = (code: string) => code.trim();
 
 /** Every invitation token starts with this (authsu `secret.Prefix("inv")`). */
 export const INVITE_CODE_PREFIX = "susu_inv_";
+
+/** Hash parameter that deep-links to registration: `/#register=<code?>`. */
+export const REGISTER_HASH_PARAM = "register";
+
+/**
+ * Extracts a registration code from a URL hash fragment (e.g. `#register=susu_inv_...`).
+ * Returns `null` when the fragment is not a registration deep link, or the trimmed code
+ * (possibly empty, for `#register` / `#register=`) when it is.
+ */
+export function parseRegisterHash(hash: string): string | null {
+  const fragment = hash.startsWith("#") ? hash.slice(1) : hash;
+  if (fragment === "") return null;
+  const params = new URLSearchParams(fragment);
+  const value = params.get(REGISTER_HASH_PARAM);
+  return value === null ? null : normalizeCode(value);
+}
 
 /** The alphabet of an invitation code; anything else is 400 invalid_invitation. */
 const CODE_ALPHABET = /^[A-Za-z0-9_-]+$/;
@@ -182,7 +200,7 @@ async function postJson(
 ): Promise<JsonResult> {
   let response: Response;
   try {
-    response = await fetchFn(path, {
+    response = await fetchFn(apiUrl(path), {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       credentials: "include",

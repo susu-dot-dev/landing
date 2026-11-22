@@ -4,10 +4,18 @@ import { pluginTailwindcss } from "@rsbuild/plugin-tailwindcss";
 
 // Static, client-only SPA: `rsbuild build` writes dist/, which is uploaded to
 // S3/R2 and served as-is. There is no server runtime.
+// The UI is served from https://susu.dev, but authsu lives on https://auth.susu.dev, so a
+// production build must call that origin (credentialed CORS) instead of a relative /api.
+// Dev keeps relative paths so the proxy below applies. PUBLIC_API_BASE_URL overrides either.
+const apiBaseUrl =
+  process.env.PUBLIC_API_BASE_URL ??
+  (process.env.NODE_ENV === "production" ? "https://auth.susu.dev" : "");
+
 export default defineConfig({
   plugins: [pluginReact(), pluginTailwindcss()],
   source: {
     entry: { index: "./src/index.tsx" },
+    define: { __API_BASE_URL__: JSON.stringify(apiBaseUrl) },
   },
   resolve: {
     alias: { "@": "./src" },
@@ -29,7 +37,7 @@ export default defineConfig({
     // sets that to http://localhost:3000. A passkey is bound to that origin too, so the dev
     // server must stay on 3000 (fail rather than drift to 3001 and hit a CORS error).
     // Production must serve this app from https://susu.dev, the origin the passkeys were
-    // registered on, with /api routed to authsu.
+    // registered on; it calls authsu directly at https://auth.susu.dev (see apiBaseUrl).
     port: 3000,
     strictPort: true,
     // Copy public/ assets (og-image.svg, robots.txt) cleanly into dist/.

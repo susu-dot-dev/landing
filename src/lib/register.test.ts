@@ -11,6 +11,7 @@ import {
   MAX_EMAIL_BYTES,
   normalizeEmail,
   normalizeName,
+  parseRegisterHash,
   register,
   type WebAuthnStatics,
 } from "./register";
@@ -59,6 +60,19 @@ describe("name and code validation", () => {
     for (const bad of ["abc.def", "ab+cd", "ab/cd", "abcd==", "ab cd", "é"]) {
       expect(isValidCode(`susu_inv_${bad}`)).toBe(false);
     }
+  });
+
+  test("parseRegisterHash extracts the register param from a URL fragment", () => {
+    const code = `susu_inv_${"c".repeat(43)}`;
+    expect(parseRegisterHash("")).toBeNull();
+    expect(parseRegisterHash("#")).toBeNull();
+    expect(parseRegisterHash("#other=123")).toBeNull();
+    expect(parseRegisterHash(`#register=${code}`)).toBe(code);
+    expect(parseRegisterHash(`register=${code}`)).toBe(code);
+    expect(parseRegisterHash(`#register=%20${code}%20`)).toBe(code);
+    expect(parseRegisterHash(`#foo=1&register=${code}`)).toBe(code);
+    expect(parseRegisterHash("#register=")).toBe("");
+    expect(parseRegisterHash("#register")).toBe("");
   });
 });
 

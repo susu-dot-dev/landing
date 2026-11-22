@@ -1,3 +1,5 @@
+import { apiUrl } from "./api";
+
 /**
  * Client for the browser half of authsu's OAuth flow (see authsu docs/oauth_design.md).
  *
@@ -75,7 +77,7 @@ export async function submitConsent(
 ): Promise<ConsentResult> {
   let response: Response;
   try {
-    response = await fetchFn("/api/oauth/consent", {
+    response = await fetchFn(apiUrl("/api/oauth/consent"), {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       credentials: "include",
@@ -115,7 +117,7 @@ export async function fetchOAuthRequest(
 ): Promise<OAuthRequestView | null> {
   try {
     const response = await fetchFn(
-      `/api/oauth/request?${REQUEST_PARAM}=${encodeURIComponent(request)}`,
+      apiUrl(`/api/oauth/request?${REQUEST_PARAM}=${encodeURIComponent(request)}`),
       {
         headers: { Accept: "application/json" },
         credentials: "include",

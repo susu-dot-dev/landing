@@ -1,3 +1,5 @@
+import { apiUrl } from "./api";
+
 /**
  * Client for authsu's passkey login and logout (see authsu docs/login_design.md).
  *
@@ -80,7 +82,7 @@ type JsonResult =
 async function post(fetchFn: typeof fetch, path: string, payload?: unknown): Promise<JsonResult> {
   let response: Response;
   try {
-    response = await fetchFn(path, {
+    response = await fetchFn(apiUrl(path), {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       credentials: "include",

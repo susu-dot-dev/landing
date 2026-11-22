@@ -1,3 +1,5 @@
+import { apiUrl } from "./api";
+
 /**
  * Who the session cookie speaks for. The cookie is HttpOnly, so script can only ask the
  * server: GET /api/session answers 200 `{userId, role}` or 401.
@@ -13,7 +15,7 @@ export async function fetchSession(
   fetchFn: typeof fetch = (...args) => fetch(...args),
 ): Promise<SessionInfo | null> {
   try {
-    const response = await fetchFn("/api/session", {
+    const response = await fetchFn(apiUrl("/api/session"), {
       headers: { Accept: "application/json" },
       credentials: "include",
       cache: "no-store",
@@ -36,7 +38,7 @@ export async function fetchUserName(
   fetchFn: typeof fetch = (...args) => fetch(...args),
 ): Promise<string | null> {
   try {
-    const response = await fetchFn(`/api/user/${encodeURIComponent(userId)}`, {
+    const response = await fetchFn(apiUrl(`/api/user/${encodeURIComponent(userId)}`), {
       headers: { Accept: "application/json" },
       credentials: "include",
       cache: "no-store",

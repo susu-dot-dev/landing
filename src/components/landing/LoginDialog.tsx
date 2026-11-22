@@ -27,6 +27,8 @@ export interface LoginDialogProps {
   open: boolean;
   /** Which view to open on. "login" starts the passkey ceremony at once; "register" does not. */
   mode?: View;
+  /** Optional invitation code to pre-fill when opening on the register view. */
+  initialCode?: string;
   onClose: () => void;
   /**
    * Called once a passkey login succeeded and the dialog's own work is done. When given, it
@@ -71,6 +73,7 @@ function CheckIcon() {
 export function LoginDialog({
   open,
   mode = "login",
+  initialCode,
   onClose,
   onSignedIn,
   triggerRef,
@@ -91,9 +94,11 @@ export function LoginDialog({
   triggerRefRef.current = triggerRef;
   const onSignedInRef = useRef(onSignedIn);
   onSignedInRef.current = onSignedIn;
-  // Read when the dialog opens; changing it while open must not restart anything.
+  // Read when the dialog opens; changing them while open must not restart anything.
   const modeRef = useRef(mode);
   modeRef.current = mode;
+  const initialCodeRef = useRef(initialCode);
+  initialCodeRef.current = initialCode;
 
   const titleId = useId();
   const descId = useId();
@@ -196,7 +201,12 @@ export function LoginDialog({
       if (modeRef.current === "login") {
         void runLogin();
       } else {
-        queueMicrotask(() => codeInputRef.current?.focus());
+        const prefilled = (initialCodeRef.current ?? "").trim();
+        const valid = isValidCode(prefilled);
+        setCode(prefilled);
+        setEditingCode(!valid);
+        setCodeTouched(prefilled !== "" && !valid);
+        queueMicrotask(() => (valid ? nameInputRef : codeInputRef).current?.focus());
       }
     } else {
       if (dialog.open) {

@@ -39,6 +39,10 @@ export interface LandingStageProps {
   initialPalette?: PaletteKey;
   initialMedium?: ShadingMedium;
   redrawIntervalMs?: number;
+  /** When non-null, opens the registration dialog pre-filled with this invitation code. */
+  initialRegisterCode?: string | null;
+  /** Called when the dialog closes so callers can clear a consumed deep-link code. */
+  onRegisterCodeCleared?: () => void;
 }
 
 export function LandingStage({
@@ -47,10 +51,15 @@ export function LandingStage({
   initialPalette,
   initialMedium = "marker",
   redrawIntervalMs = DEFAULT_REDRAW_INTERVAL_MS,
+  initialRegisterCode = null,
+  onRegisterCodeCleared,
 }: LandingStageProps) {
   const [palette, setPalette] = useState<PaletteKey>(() => resolveInitialPalette(initialPalette));
-  const [isLoginOpen, setIsLoginOpen] = useState(false);
-  const [dialogMode, setDialogMode] = useState<DialogMode>("login");
+  const [isLoginOpen, setIsLoginOpen] = useState(initialRegisterCode !== null);
+  const [dialogMode, setDialogMode] = useState<DialogMode>(
+    initialRegisterCode !== null ? "register" : "login",
+  );
+  const [registerCode, setRegisterCode] = useState<string>(initialRegisterCode ?? "");
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const cityscapeCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -144,6 +153,13 @@ export function LandingStage({
     (cityscapeRef.current as CityscapeController).setPaused(isLoginOpen);
   }, [isLoginOpen]);
 
+  useEffect(() => {
+    if (initialRegisterCode === null) return;
+    setRegisterCode(initialRegisterCode);
+    setDialogMode("register");
+    setIsLoginOpen(true);
+  }, [initialRegisterCode]);
+
   const handleReplayLettering = useCallback(() => {
     // Clicking cycles to a different title variant and redraws it.
     titleRef.current = pickRandomTitle(Math.random, titleRef.current);
@@ -156,6 +172,7 @@ export function LandingStage({
   }, []);
 
   const handleOpenRegister = useCallback(() => {
+    setRegisterCode("");
     setDialogMode("register");
     setIsLoginOpen(true);
   }, []);
@@ -178,7 +195,9 @@ export function LandingStage({
 
   const handleCloseLogin = useCallback(() => {
     setIsLoginOpen(false);
-  }, []);
+    setRegisterCode("");
+    onRegisterCodeCleared?.();
+  }, [onRegisterCodeCleared]);
 
   return (
     // Pointer-only shortcut on a decorative background; the palette is not essential to use the page.
@@ -258,6 +277,7 @@ export function LandingStage({
       <LoginDialog
         open={isLoginOpen}
         mode={dialogMode}
+        initialCode={registerCode}
         onClose={handleCloseLogin}
         triggerRef={dialogMode === "register" ? registerTriggerRef : loginTriggerRef}
       />
