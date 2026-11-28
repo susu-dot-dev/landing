@@ -36,7 +36,7 @@ export interface LoginDialogProps {
   onClose: () => void;
   /**
    * Called once a passkey login succeeded and the dialog's own work is done. When given, it
-   * replaces the default (redirect to app.susu.dev): the caller decides where the user goes
+   * replaces the default (redirect to the app's /api/auth/login): the caller decides where the user goes
    * next, e.g. /oauth/login resuming its sealed request.
    */
   onSignedIn?: () => void;
