@@ -37,6 +37,7 @@
   --sheet-input-border: rgba(27, 25, 23, 0.22);
   --sheet-shadow-offset: rgba(20, 20, 20, 0.16);
   --sheet-valid: #2e6b4e;
+  --sheet-invalid: #b93829;
 
   --studio-bg: rgba(246, 239, 226, 0.88);
   --studio-ink: #1e1b18;
@@ -81,6 +82,7 @@
   --sheet-input-border: rgba(22, 29, 43, 0.22);
   --sheet-shadow-offset: rgba(14, 20, 34, 0.18);
   --sheet-valid: #2a6f5b;
+  --sheet-invalid: #b93829;
 
   --studio-bg: rgba(232, 237, 244, 0.88);
   --studio-ink: #161d2b;
@@ -117,6 +119,7 @@
   --sheet-input-border: rgba(235, 230, 216, 0.2);
   --sheet-shadow-offset: rgba(4, 7, 12, 0.42);
   --sheet-valid: #6ec49e;
+  --sheet-invalid: #e06c60;
 
   --studio-bg: rgba(20, 29, 40, 0.88);
   --studio-ink: #ebe6d8;
@@ -663,6 +666,17 @@
   outline: none;
 }
 
+.landing-field-input[aria-invalid="true"] {
+  border-color: var(--sheet-invalid);
+  border-bottom-color: var(--sheet-invalid);
+  background-color: color-mix(in srgb, var(--sheet-invalid) 7%, var(--sheet-input-bg));
+}
+
+.landing-field-input[aria-invalid="true"]:focus {
+  border-color: var(--sheet-invalid);
+  border-bottom-color: var(--sheet-invalid);
+}
+
 .landing-field-input:disabled {
   opacity: 0.6;
 }
@@ -672,6 +686,10 @@
   font-size: 12px;
   line-height: 1.45;
   color: var(--sheet-muted);
+}
+
+.landing-field-hint-error {
+  color: var(--sheet-invalid);
 }
 
 .landing-code-summary {

@@ -7,11 +7,14 @@ import {
   isValidCode,
   isValidEmail,
   isValidName,
+  isValidOrgName,
   isWebAuthnSupported,
   MAX_EMAIL_BYTES,
   normalizeEmail,
   normalizeName,
+  normalizeOrgName,
   parseRegisterHash,
+  preRegister,
   register,
   type WebAuthnStatics,
 } from "./register";
@@ -482,5 +485,165 @@ describe("register with the browser globals", () => {
       role: "member",
     });
     expect(urls).toEqual(["/api/register/begin", "/api/register/finish"]);
+  });
+});
+
+describe("orgName validation", () => {
+  test("normalizeOrgName trims and NFC-normalizes", () => {
+    expect(normalizeOrgName("  Acme\u0301  ")).toBe("Acm\u00e9");
+  });
+
+  test("empty or blank orgName is valid because it is optional", () => {
+    expect(isValidOrgName("")).toBe(true);
+    expect(isValidOrgName("   ")).toBe(true);
+  });
+
+  test("accepts up to 256 runes including joiners with visible text", () => {
+    expect(isValidOrgName("Acme Corp")).toBe(true);
+    expect(isValidOrgName("a".repeat(256))).toBe(true);
+    expect(isValidOrgName("a".repeat(257))).toBe(false);
+    expect(isValidOrgName("می\u200cخواهم")).toBe(true);
+    expect(isValidOrgName("a\u200db")).toBe(true);
+  });
+
+  test("rejects control characters, hidden formatting, and joiner-only strings", () => {
+    expect(isValidOrgName("bad\u0000org")).toBe(false);
+    expect(isValidOrgName("zero\u200bwidth")).toBe(false);
+    expect(isValidOrgName("bidi\u202eoverride")).toBe(false);
+    expect(isValidOrgName("\u200c\u200d")).toBe(false);
+  });
+});
+
+describe("preRegister", () => {
+  test("returns org: null when creating a new organization", async () => {
+    const requests: Array<{ url: string; init: RequestInit }> = [];
+    const fetchFn = (async (url: string, init: RequestInit) => {
+      requests.push({ url, init });
+      return new Response(JSON.stringify({ org: null }), { status: 200 });
+    }) as typeof fetch;
+
+    expect(await preRegister("  susu_inv_abc  ", { fetchFn })).toEqual({ ok: true, org: null });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.url).toBe("/api/pre-register");
+    expect(JSON.parse(requests[0]?.init.body as string)).toEqual({
+      invitationCode: "susu_inv_abc",
+    });
+  });
+
+  test("returns org name and role when joining an existing organization", async () => {
+    const fetchFn = (async () =>
+      new Response(JSON.stringify({ org: { name: "Acme", role: "member" } }), {
+        status: 200,
+      })) as typeof fetch;
+
+    expect(await preRegister("susu_inv_abc", { fetchFn })).toEqual({
+      ok: true,
+      org: { name: "Acme", role: "member" },
+    });
+  });
+
+  test("uses global fetch by default", async () => {
+    const urls: string[] = [];
+    rs.stubGlobal("fetch", async (url: string) => {
+      urls.push(url);
+      return new Response(JSON.stringify({ org: null }), { status: 200 });
+    });
+    expect(await preRegister("susu_inv_abc")).toEqual({ ok: true, org: null });
+    expect(urls).toEqual(["/api/pre-register"]);
+  });
+
+  test("maps 403/400/network/malformed responses", async () => {
+    const reply = (status: number, body: unknown) =>
+      (async () => new Response(JSON.stringify(body), { status })) as typeof fetch;
+
+    expect(
+      await preRegister("susu_inv_abc", {
+        fetchFn: reply(403, { error: { code: "invalid_invitation" } }),
+      }),
+    ).toEqual({ ok: false, code: "invitation_rejected" });
+
+    expect(
+      await preRegister("bad", {
+        fetchFn: reply(400, { error: { code: "invalid_invitation" } }),
+      }),
+    ).toEqual({ ok: false, code: "invalid_invitation" });
+
+    for (const body of [{}, null, { org: { name: 123 } }]) {
+      expect(
+        await preRegister("susu_inv_abc", {
+          fetchFn: reply(200, body),
+        }),
+      ).toEqual({ ok: false, code: "unknown" });
+    }
+
+    const offline = (async () => {
+      throw new TypeError("offline");
+    }) as typeof fetch;
+    expect(await preRegister("susu_inv_abc", { fetchFn: offline })).toEqual({
+      ok: false,
+      code: "network",
+    });
+  });
+});
+
+describe("register with orgName", () => {
+  test("passes normalized orgName to begin and finish when non-empty", async () => {
+    const bodies: unknown[] = [];
+    const fetchFn = (async (url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(init.body as string));
+      return new Response(
+        JSON.stringify(
+          url.endsWith("begin")
+            ? { publicKey: { challenge: "Y2g" } }
+            : { userId: "u-1", role: "admin" },
+        ),
+        { status: url.endsWith("begin") ? 200 : 201 },
+      );
+    }) as typeof fetch;
+    const credentials: CredentialsApi = {
+      create: async () =>
+        ({ type: "public-key", toJSON: () => ({ id: "cred" }) }) as unknown as Credential,
+    };
+    const statics: WebAuthnStatics = {
+      parseCreationOptionsFromJSON: (o) => o as unknown as PublicKeyCredentialCreationOptions,
+    };
+
+    expect(
+      await register(
+        { code: "susu_inv_x", name: "Ada", email: "ada@example.org", orgName: "  Acme  " },
+        { fetchFn, credentials, statics },
+      ),
+    ).toEqual({ ok: true, userId: "u-1", role: "admin" });
+
+    expect(bodies).toEqual([
+      { invitationCode: "susu_inv_x", name: "Ada", email: "ada@example.org", orgName: "Acme" },
+      {
+        invitationCode: "susu_inv_x",
+        name: "Ada",
+        email: "ada@example.org",
+        orgName: "Acme",
+        credential: { id: "cred" },
+      },
+    ]);
+  });
+
+  test("maps invalid_org_name from begin", async () => {
+    const fetchFn = (async () =>
+      new Response(JSON.stringify({ error: { code: "invalid_org_name" } }), {
+        status: 400,
+      })) as typeof fetch;
+    const credentials: CredentialsApi = {
+      create: async () => null,
+    };
+    const statics: WebAuthnStatics = {
+      parseCreationOptionsFromJSON: (o) => o as unknown as PublicKeyCredentialCreationOptions,
+    };
+
+    expect(
+      await register(
+        { code: "susu_inv_x", name: "Ada", email: "ada@example.org", orgName: "bad" },
+        { fetchFn, credentials, statics },
+      ),
+    ).toEqual({ ok: false, code: "invalid_org_name" });
   });
 });

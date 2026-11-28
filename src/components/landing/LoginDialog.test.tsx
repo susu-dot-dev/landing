@@ -7,6 +7,7 @@ import { LoginDialog } from "./LoginDialog";
 
 const mocks = rs.hoisted(() => ({
   login: rs.fn(),
+  preRegister: rs.fn(),
   register: rs.fn(),
   redirectToApp: rs.fn(),
 }));
@@ -15,6 +16,7 @@ rs.mock("@/lib/login", () => ({ login: mocks.login }));
 rs.mock("@/lib/app", () => ({ redirectToApp: mocks.redirectToApp }));
 rs.mock("@/lib/register", () => ({
   ...actualRegister,
+  preRegister: mocks.preRegister,
   register: mocks.register,
 }));
 
@@ -45,6 +47,8 @@ function DialogHarness({ mode }: { mode?: "login" | "register" }) {
 
 beforeEach(() => {
   mocks.login.mockReset();
+  mocks.preRegister.mockReset();
+  mocks.preRegister.mockResolvedValue({ ok: true, org: null });
   mocks.register.mockReset();
   mocks.redirectToApp.mockReset();
 });
@@ -193,20 +197,19 @@ test("pressing Enter on an incomplete invite code shows the hint, and submitting
   expect(screen.getByText("Please enter your name.")).toBeInTheDocument();
   expect(document.activeElement).toBe(screen.getByLabelText("Full name"));
 
-  // Fill name and email, then edit the code to be invalid and submit -> focuses code input.
+  // Fill name and email, then edit the code to be invalid -> hides details and blocks progression.
   await userEvent.type(screen.getByLabelText("Full name"), "Ada");
   await userEvent.type(screen.getByLabelText("Email"), EMAIL);
   await userEvent.click(screen.getByRole("button", { name: "Edit" }));
   await userEvent.clear(screen.getByLabelText("Invitation code"));
-  await userEvent.click(screen.getByRole("button", { name: "Create account" }));
-  await waitFor(() =>
-    expect(document.activeElement).toBe(screen.getByLabelText("Invitation code")),
-  );
+  expect(screen.queryByRole("button", { name: "Create account" })).not.toBeInTheDocument();
   expect(mocks.register).not.toHaveBeenCalled();
 
   // Re-entering a valid code while Name and Email are filled lets Enter submit.
   mocks.register.mockResolvedValue({ ok: false, code: "cancelled" });
-  await userEvent.type(screen.getByLabelText("Invitation code"), `${CODE}{Enter}`);
+  await userEvent.type(screen.getByLabelText("Invitation code"), CODE);
+  await screen.findByLabelText("Full name");
+  await userEvent.type(screen.getByLabelText("Invitation code"), "{Enter}");
   expect(mocks.register).toHaveBeenCalledTimes(1);
 });
 
@@ -223,6 +226,7 @@ test("a successful register sends the user back to login with a notice and no au
     code: CODE,
     name: "Ada Lovelace",
     email: EMAIL,
+    orgName: "",
   });
   expect(await screen.findByText(/You're all set/)).toBeInTheDocument();
   expect(screen.getByRole("dialog", { name: "Sign in to susu.dev" })).toBeInTheDocument();
@@ -320,7 +324,12 @@ test("an invalid email never reaches register; a valid one is sent", async () =>
   await userEvent.type(screen.getByLabelText("Email"), EMAIL);
   await userEvent.click(screen.getByRole("button", { name: "Create account" }));
   expect(mocks.register).toHaveBeenCalledTimes(1);
-  expect(mocks.register).toHaveBeenCalledWith({ code: CODE, name: "Ada", email: EMAIL });
+  expect(mocks.register).toHaveBeenCalledWith({
+    code: CODE,
+    name: "Ada",
+    email: EMAIL,
+    orgName: "",
+  });
 });
 
 test("an invalid_email answer shows the message and leaves the email editable", async () => {
@@ -558,8 +567,8 @@ test("opening register with a valid initialCode collapses the code, focuses Full
   render(<LoginDialog open mode="register" initialCode={`  ${CODE}  `} onClose={() => {}} />);
 
   expect(screen.getByRole("dialog", { name: "Welcome to susu.dev" })).toBeInTheDocument();
+  expect(await screen.findByText("susu_inv_••••xxxx")).toBeInTheDocument();
   expect(screen.queryByLabelText("Invitation code")).not.toBeInTheDocument();
-  expect(screen.getByText("susu_inv_••••xxxx")).toBeInTheDocument();
   expect(screen.queryByText(CODE)).not.toBeInTheDocument();
 
   const nameInput = screen.getByLabelText("Full name");
@@ -573,6 +582,7 @@ test("opening register with a valid initialCode collapses the code, focuses Full
     code: CODE,
     name: "Ada Lovelace",
     email: EMAIL,
+    orgName: "",
   });
 });
 
@@ -581,6 +591,174 @@ test("opening register with an invalid initialCode keeps the code input expanded
 
   const codeInput = screen.getByLabelText("Invitation code");
   expect(codeInput).toHaveValue("bad-code");
+  expect(codeInput).toHaveAttribute("aria-invalid", "true");
   expect(screen.getByText(/Invitation codes start with susu_inv_/)).toBeInTheDocument();
   await waitFor(() => expect(document.activeElement).toBe(codeInput));
+});
+
+test("when preRegister rejects a typed invite code, the error is debounced and blocks progression", async () => {
+  mocks.preRegister.mockResolvedValue({ ok: false, code: "invitation_rejected" });
+  await openRegister();
+
+  const codeInput = screen.getByLabelText("Invitation code");
+  await userEvent.type(codeInput, CODE);
+
+  expect(mocks.preRegister).toHaveBeenCalledWith(CODE);
+  // Error is debounced while typing so it doesn't bounce per keystroke.
+  expect(screen.queryByText(/We couldn't use that invitation code/)).not.toBeInTheDocument();
+
+  expect(await screen.findByText(/We couldn't use that invitation code/)).toBeInTheDocument();
+  expect(codeInput).toHaveAttribute("aria-invalid", "true");
+  await userEvent.keyboard("{Enter}");
+  expect(screen.queryByLabelText("Full name")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Email")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Organization name")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Create account" })).not.toBeInTheDocument();
+});
+
+test("pasted or pre-filled invalid invite codes show the preRegister error immediately", async () => {
+  mocks.preRegister.mockResolvedValue({ ok: false, code: "invitation_rejected" });
+  const { unmount } = render(
+    <LoginDialog open mode="register" initialCode={CODE} onClose={() => {}} />,
+  );
+
+  // Pre-filled code shows the error immediately without waiting for the typing debounce.
+  await waitFor(() =>
+    expect(screen.getByText(/We couldn't use that invitation code/)).toBeInTheDocument(),
+  );
+  expect(screen.getByLabelText("Invitation code")).toHaveAttribute("aria-invalid", "true");
+  unmount();
+
+  await openRegister();
+  const codeInput = screen.getByLabelText("Invitation code");
+  await userEvent.click(codeInput);
+  await userEvent.paste(CODE);
+  await waitFor(() =>
+    expect(screen.getByText(/We couldn't use that invitation code/)).toBeInTheDocument(),
+  );
+  expect(codeInput).toHaveAttribute("aria-invalid", "true");
+});
+
+test("pressing Enter on a typed code with a pending preRegister error surfaces the error immediately", async () => {
+  mocks.preRegister.mockResolvedValue({ ok: false, code: "invitation_rejected" });
+  await openRegister();
+
+  const codeInput = screen.getByLabelText("Invitation code");
+  await userEvent.type(codeInput, CODE);
+  expect(screen.queryByText(/We couldn't use that invitation code/)).not.toBeInTheDocument();
+
+  await userEvent.keyboard("{Enter}");
+  expect(screen.getByText(/We couldn't use that invitation code/)).toBeInTheDocument();
+  expect(codeInput).toHaveAttribute("aria-invalid", "true");
+});
+
+test("new org flow shows optional Organization name field with (optional) placeholder and passes it through", async () => {
+  mocks.preRegister.mockResolvedValue({ ok: true, org: null });
+  mocks.register.mockResolvedValue({ ok: true, userId: "u1", role: "admin" });
+  await openRegister();
+
+  await userEvent.type(screen.getByLabelText("Invitation code"), CODE);
+  const orgInput = await screen.findByLabelText("Organization name");
+  expect(orgInput).toHaveAttribute("placeholder", "(optional)");
+
+  await userEvent.type(screen.getByLabelText("Full name"), "Ada Lovelace");
+  await userEvent.type(screen.getByLabelText("Email"), EMAIL);
+  await userEvent.type(orgInput, "Analytical Engines");
+  await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+
+  expect(mocks.register).toHaveBeenCalledWith({
+    code: CODE,
+    name: "Ada Lovelace",
+    email: EMAIL,
+    orgName: "Analytical Engines",
+  });
+});
+
+test("invalid Organization name hints on submit and focuses the field", async () => {
+  mocks.preRegister.mockResolvedValue({ ok: true, org: null });
+  await openRegister();
+
+  await userEvent.type(screen.getByLabelText("Invitation code"), CODE);
+  await userEvent.type(await screen.findByLabelText("Full name"), "Ada");
+  await userEvent.type(screen.getByLabelText("Email"), EMAIL);
+  await userEvent.type(screen.getByLabelText("Organization name"), "bad\u200borg");
+  await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+
+  expect(
+    screen.getByText(/Please enter a shorter organization name without invisible characters/),
+  ).toBeInTheDocument();
+  expect(document.activeElement).toBe(screen.getByLabelText("Organization name"));
+  expect(mocks.register).not.toHaveBeenCalled();
+});
+
+test("joining an existing org invites the user to join the org as the specified role and omits Organization name", async () => {
+  mocks.preRegister.mockResolvedValue({
+    ok: true,
+    org: { name: "Acme", role: "admin" },
+  });
+  mocks.register.mockResolvedValue({ ok: true, userId: "u1", role: "admin" });
+  await openRegister();
+
+  await userEvent.type(screen.getByLabelText("Invitation code"), CODE);
+  expect(
+    await screen.findByText("You've been invited to join Acme as an admin."),
+  ).toBeInTheDocument();
+  expect(screen.queryByLabelText("Organization name")).not.toBeInTheDocument();
+
+  await userEvent.type(screen.getByLabelText("Full name"), "Ada");
+  await userEvent.type(screen.getByLabelText("Email"), EMAIL);
+  await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+
+  expect(mocks.register).toHaveBeenCalledWith({
+    code: CODE,
+    name: "Ada",
+    email: EMAIL,
+  });
+});
+
+test("joining an existing org as a member uses the 'a member' wording", async () => {
+  mocks.preRegister.mockResolvedValue({
+    ok: true,
+    org: { name: "Beta", role: "member" },
+  });
+  await openRegister();
+
+  await userEvent.type(screen.getByLabelText("Invitation code"), CODE);
+  expect(
+    await screen.findByText("You've been invited to join Beta as a member."),
+  ).toBeInTheDocument();
+});
+
+test("blurring while preRegister is checking collapses the code once preRegister succeeds, and submitting before verified focuses code", async () => {
+  const pending = deferred<{ ok: true; org: null }>();
+  mocks.preRegister.mockReturnValue(pending.promise);
+  await openRegister();
+
+  const codeInput = screen.getByLabelText("Invitation code");
+  await userEvent.type(codeInput, CODE);
+  const form = codeInput.closest("form") as HTMLFormElement;
+  fireEvent.submit(form);
+  await waitFor(() => expect(document.activeElement).toBe(codeInput));
+
+  fireEvent.blur(codeInput);
+  await act(async () => pending.resolve({ ok: true, org: null }));
+  expect(await screen.findByText("susu_inv_••••xxxx")).toBeInTheDocument();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Full name")));
+});
+
+test("editing Organization name after an error clears the error", async () => {
+  mocks.register.mockResolvedValue({ ok: false, code: "invalid_org_name" });
+  await openRegister();
+
+  await userEvent.type(screen.getByLabelText("Invitation code"), CODE);
+  await userEvent.type(await screen.findByLabelText("Full name"), "Ada");
+  await userEvent.type(screen.getByLabelText("Email"), EMAIL);
+  await userEvent.type(screen.getByLabelText("Organization name"), "Acme");
+  await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "That organization name couldn't be used.",
+  );
+  await userEvent.type(screen.getByLabelText("Organization name"), "2");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
