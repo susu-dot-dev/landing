@@ -1,5 +1,5 @@
 import { afterEach, expect, rs, test } from "@rstest/core";
-import { fetchSession, fetchUserName } from "./session";
+import { fetchSession, fetchUserName, logout } from "./session";
 
 const json = (body: unknown, status = 200) =>
   (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
@@ -45,7 +45,7 @@ afterEach(() => {
   rs.unstubAllGlobals();
 });
 
-test("both calls default to global fetch with credentials", async () => {
+test("all session calls default to global fetch with credentials", async () => {
   const inits: RequestInit[] = [];
   rs.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
     inits.push(init);
@@ -53,5 +53,19 @@ test("both calls default to global fetch with credentials", async () => {
   });
   expect(await fetchSession()).toEqual({ userId: "u", role: "member" });
   expect(await fetchUserName("u")).toBe("Ada");
-  expect(inits.map((i) => i.credentials)).toEqual(["include", "include"]);
+  expect(await logout()).toBe(true);
+  expect(inits.map((i) => i.credentials)).toEqual(["include", "include", "include"]);
+  expect(inits[2]?.headers).toEqual({
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  });
+});
+
+test("logout succeeds on 204 or 401 and returns false on server or network failure", async () => {
+  expect(await logout(json(null, 204))).toBe(true);
+  expect(await logout(json({ error: { code: "unauthenticated" } }, 401))).toBe(true);
+  expect(await logout(json({}, 500))).toBe(false);
+  expect(await logout((async () => Promise.reject(new Error("offline"))) as typeof fetch)).toBe(
+    false,
+  );
 });

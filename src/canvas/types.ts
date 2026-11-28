@@ -40,3 +40,18 @@ export interface LetteringController {
   resize(opts?: { replay?: boolean }): boolean;
   dispose(): void;
 }
+
+export interface MapOptions {
+  palette?: PaletteKey;
+  seed?: number;
+  reducedMotion?: boolean;
+  onDrawComplete?: () => void;
+}
+
+export interface MapController {
+  setPalette(key: PaletteKey): void;
+  setReducedMotion(reduced: boolean): void;
+  /** Returns true when the map was actually redrawn at a new size. */
+  resize(): boolean;
+  dispose(): void;
+}

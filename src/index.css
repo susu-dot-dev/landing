@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./components/landing/landing.css";
+@import "./components/profile/profile.css";
 
 /* Semantic tokens follow nteract's notebook-tokens.css so shadcn components
    copied from nteract render the same here. */

@@ -135,7 +135,7 @@ export function InkBackdrop({
   );
 }
 
-export type SootVariant = "nehru" | "blazer" | "courier" | "cape";
+export type SootVariant = "nehru" | "blazer" | "courier" | "cape" | "coat" | "sari";
 
 export function sootSrc(palette: PaletteKey, variant: SootVariant): string {
   return `/soots/${palette}/${variant}-160.webp`;

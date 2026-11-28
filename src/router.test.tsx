@@ -8,6 +8,12 @@ rs.mock("@/lib/login", () => ({
   login: rs.fn(async () => ({ ok: false, code: "cancelled" })),
 }));
 
+rs.mock("@/lib/session", () => ({
+  fetchSession: rs.fn(async () => null),
+  fetchUserName: rs.fn(async () => null),
+  logout: rs.fn(async () => true),
+}));
+
 const INVITE_CODE = `susu_inv_${"x".repeat(43)}`;
 
 const renderAt = (path: string) => {
@@ -86,4 +92,12 @@ test("navigating to /#register=<code> while already on home opens the dialog", a
   expect(screen.getByRole("dialog", { name: "Welcome to susu.dev" })).toBeInTheDocument();
   expect(screen.getByText("susu_inv_••••xxxx")).toBeInTheDocument();
   await waitFor(() => expect(router.state.location.hash).toBe(""));
+});
+
+test("/profile renders the full-page profile route without the fallback layout header", async () => {
+  renderAt("/profile");
+  expect(screen.getByRole("link", { name: /Back to app\.susu\.dev/ })).toBeInTheDocument();
+  expect(
+    await screen.findByRole("heading", { level: 1, name: "Sign in to susu.dev" }),
+  ).toBeInTheDocument();
 });
