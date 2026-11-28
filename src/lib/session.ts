@@ -51,3 +51,23 @@ export async function fetchUserName(
     return null;
   }
 }
+
+/**
+ * POST /api/logout. Revokes the current session and clears the HttpOnly cookie.
+ * Returns true when the session is ended (204/2xx or already-ended 401). Never throws.
+ */
+export async function logout(
+  fetchFn: typeof fetch = (...args) => fetch(...args),
+): Promise<boolean> {
+  try {
+    const response = await fetchFn(apiUrl("/api/logout"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      credentials: "include",
+      cache: "no-store",
+    });
+    return response.ok || response.status === 401;
+  } catch {
+    return false;
+  }
+}

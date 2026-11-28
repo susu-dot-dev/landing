@@ -50,6 +50,25 @@ export interface LetteringPalette {
   readonly nibAccent: string;
 }
 
+export interface MapPalette {
+  readonly paper: string;
+  readonly parchmentEdge: string;
+  readonly landWash: string;
+  readonly hillWash: string;
+  readonly mountainWash: string;
+  readonly forestWash: string;
+  readonly seaWash: string;
+  readonly ink: string;
+  readonly inkSoft: string;
+  readonly inkFaint: string;
+  readonly hatch: string;
+  readonly waterLine: string;
+  readonly river: string;
+  readonly accent: string;
+  readonly buildingFill: string;
+  readonly buildingRoof: string;
+}
+
 export const CITYSCAPE_PALETTES: Record<PaletteKey, CityscapePalette> = {
   sumi: {
     name: "Sumi & Vermilion",
@@ -191,5 +210,62 @@ export const LETTERING_PALETTES: Record<PaletteKey, LetteringPalette> = {
     pencilBot: [78, 162, 152],
     nibColor: "#efeae0",
     nibAccent: "#78d4c3",
+  },
+};
+
+export const MAP_PALETTES: Record<PaletteKey, MapPalette> = {
+  sumi: {
+    paper: "#f5efe4",
+    parchmentEdge: "#ddd0b8",
+    landWash: "rgba(218, 204, 178, 0.28)",
+    hillWash: "rgba(182, 166, 138, 0.22)",
+    mountainWash: "rgba(128, 118, 104, 0.22)",
+    forestWash: "rgba(132, 142, 114, 0.22)",
+    seaWash: "rgba(155, 166, 174, 0.34)",
+    ink: "#1a1816",
+    inkSoft: "rgba(26, 24, 22, 0.58)",
+    inkFaint: "rgba(26, 24, 22, 0.24)",
+    hatch: "rgba(26, 24, 22, 0.34)",
+    waterLine: "rgba(34, 38, 44, 0.34)",
+    river: "rgba(108, 128, 142, 0.52)",
+    accent: "#d4492e",
+    buildingFill: "#ece3d2",
+    buildingRoof: "#2e2b29",
+  },
+  twilight: {
+    paper: "#dfe5ee",
+    parchmentEdge: "#b4c2d6",
+    landWash: "rgba(176, 190, 212, 0.26)",
+    hillWash: "rgba(146, 162, 188, 0.24)",
+    mountainWash: "rgba(92, 108, 136, 0.22)",
+    forestWash: "rgba(104, 128, 148, 0.22)",
+    seaWash: "rgba(124, 146, 176, 0.36)",
+    ink: "#131a29",
+    inkSoft: "rgba(19, 26, 41, 0.62)",
+    inkFaint: "rgba(19, 26, 41, 0.25)",
+    hatch: "rgba(19, 26, 41, 0.36)",
+    waterLine: "rgba(22, 34, 54, 0.34)",
+    river: "rgba(86, 114, 148, 0.52)",
+    accent: "#df8b2c",
+    buildingFill: "#d3dce8",
+    buildingRoof: "#1c2638",
+  },
+  nocturne: {
+    paper: "#16202c",
+    parchmentEdge: "#0d141d",
+    landWash: "rgba(34, 48, 66, 0.36)",
+    hillWash: "rgba(42, 58, 78, 0.32)",
+    mountainWash: "rgba(12, 18, 28, 0.42)",
+    forestWash: "rgba(34, 62, 66, 0.34)",
+    seaWash: "rgba(46, 64, 84, 0.52)",
+    ink: "#c7d5de",
+    inkSoft: "rgba(199, 213, 222, 0.48)",
+    inkFaint: "rgba(199, 213, 222, 0.2)",
+    hatch: "rgba(199, 213, 222, 0.24)",
+    waterLine: "rgba(188, 224, 218, 0.28)",
+    river: "rgba(98, 134, 154, 0.46)",
+    accent: "#78d4c3",
+    buildingFill: "#212f41",
+    buildingRoof: "#0b1018",
   },
 };

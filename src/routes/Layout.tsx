@@ -2,8 +2,8 @@ import { Link, Outlet, useLocation } from "react-router";
 
 export function Layout() {
   const { pathname } = useLocation();
-  // The landing page and the OAuth pages draw their own full-page ink stage.
-  if (pathname === "/" || pathname.startsWith("/oauth/")) {
+  // The landing page, profile map, and OAuth pages draw their own full-page ink stage.
+  if (pathname === "/" || pathname === "/profile" || pathname.startsWith("/oauth/")) {
     return <Outlet />;
   }
 
