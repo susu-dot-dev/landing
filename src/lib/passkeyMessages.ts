@@ -26,6 +26,8 @@ export const REGISTER_ERROR_MESSAGES: Record<RegisterErrorCode, string> = {
     "That doesn't look like a valid invitation code. Check for typos and try again.",
   invalid_name: "That name couldn't be used. Try a plain name without special characters.",
   invalid_email: "That email address couldn't be used. Double-check it and try again.",
+  invalid_org_name:
+    "That organization name couldn't be used. Try a shorter name without special characters.",
   invalid_challenge: "That took a little too long and timed out. Please try again.",
   invalid_credential: REJECTED,
   conflict: "This invitation was just used. If that wasn't you, ask for a new one.",

@@ -10,6 +10,7 @@ import { apiUrl } from "./api";
 
 /** Matches authsu's server-side caps. */
 export const MAX_NAME_BYTES = 128;
+export const MAX_ORG_NAME_RUNES = 256;
 export const MAX_CODE_BYTES = 256;
 export const MAX_EMAIL_BYTES = 200;
 
@@ -31,6 +32,24 @@ export function isValidName(name: string): boolean {
   if (normalized === "") return false;
   if (encoder.encode(normalized).length > MAX_NAME_BYTES) return false;
   return !DISALLOWED_NAME_CHARS.test(normalized);
+}
+
+/** The organization name the server will see: NFC-normalized and trimmed. */
+export const normalizeOrgName = (orgName: string) => orgName.normalize("NFC").trim();
+
+/**
+ * Client-side mirror of authsu's OrgNameChoice rules (internal/input/text.go):
+ * empty (after trimming) is valid because org name is optional; otherwise 1 to 256
+ * Unicode code points of normalized text without control or hidden formatting
+ * characters (ZWNJ/ZWJ are allowed, provided visible text remains).
+ */
+export function isValidOrgName(orgName: string): boolean {
+  const normalized = normalizeOrgName(orgName);
+  if (normalized === "") return true;
+  if (Array.from(normalized).length > MAX_ORG_NAME_RUNES) return false;
+  const withoutJoiners = normalized.replace(/[\u200c\u200d]/g, "");
+  if (withoutJoiners.trim() === "") return false;
+  return !DISALLOWED_NAME_CHARS.test(withoutJoiners);
 }
 
 /** Longest local part and domain label, in bytes (RFC 5321 4.5.3.1.1, RFC 1035 2.3.4). */
@@ -127,6 +146,8 @@ export type RegisterErrorCode =
   | "invalid_name"
   /** The server refused the email address (400); the field can be corrected. */
   | "invalid_email"
+  /** The server refused the organization name (400); the field can be corrected. */
+  | "invalid_org_name"
   /** The challenge expired or was minted for other input: starting again fixes it. */
   | "invalid_challenge"
   /** The authenticator's answer was refused. */
@@ -162,6 +183,7 @@ export function classifyServerError({ status, code }: ServerError): RegisterErro
       case "invalid_invitation":
       case "invalid_name":
       case "invalid_email":
+      case "invalid_org_name":
       case "invalid_challenge":
       case "invalid_credential":
         return code;
@@ -266,6 +288,51 @@ export function classifyCredentialError(error: unknown): RegisterErrorCode {
   return "authenticator_failed";
 }
 
+export type InvitedOrg = {
+  name: string;
+  role: string;
+};
+
+export type PreRegisterResult =
+  | { ok: true; org: InvitedOrg | null }
+  | { ok: false; code: RegisterErrorCode };
+
+export type PreRegisterDeps = {
+  fetchFn?: typeof fetch;
+};
+
+const isInvitedOrg = (value: unknown): value is InvitedOrg => {
+  const org = value as { name?: unknown; role?: unknown } | null | undefined;
+  return typeof org?.name === "string" && typeof org?.role === "string";
+};
+
+const isPreRegisterBody = (body: unknown): body is { org: InvitedOrg | null } => {
+  if (typeof body !== "object" || body === null || !("org" in body)) return false;
+  const org = (body as { org: unknown }).org;
+  return org === null || isInvitedOrg(org);
+};
+
+/**
+ * Queries POST /api/pre-register to check whether an invitation code is redeemable
+ * and whether it creates a new organization (`org: null`) or joins an existing one.
+ * Never throws; every failure is a RegisterErrorCode.
+ */
+export async function preRegister(
+  code: string,
+  deps: PreRegisterDeps = {},
+): Promise<PreRegisterResult> {
+  const fetchFn = deps.fetchFn ?? ((...args) => fetch(...args));
+  const invitationCode = normalizeCode(code);
+  const result = await postJson(fetchFn, "/api/pre-register", { invitationCode });
+  if (result.kind === "error") return { ok: false, code: result.code };
+  if (!isPreRegisterBody(result.body)) return { ok: false, code: "unknown" };
+  return {
+    ok: true,
+    org:
+      result.body.org === null ? null : { name: result.body.org.name, role: result.body.org.role },
+  };
+}
+
 export type RegisterDeps = {
   fetchFn?: typeof fetch;
   credentials?: CredentialsApi;
@@ -297,7 +364,7 @@ const isFinishBody = (body: unknown): body is { userId: string; role: string } =
  * `finish` issues no session: the caller sends the user on to log in.
  */
 export async function register(
-  input: { code: string; name: string; email: string },
+  input: { code: string; name: string; email: string; orgName?: string },
   deps: RegisterDeps = {},
 ): Promise<RegisterResult> {
   const fetchFn = deps.fetchFn ?? ((...args) => fetch(...args));
@@ -307,12 +374,15 @@ export async function register(
     return { ok: false, code: "unsupported" };
   }
 
-  // The challenge is bound to the code, name and email, so all three are sent again on finish.
+  // The challenge is bound to the code, name, email and optional orgName, so all are sent again on finish.
   const invitationCode = normalizeCode(input.code);
   const name = normalizeName(input.name);
   const email = normalizeEmail(input.email);
+  const orgName = input.orgName === undefined ? "" : normalizeOrgName(input.orgName);
 
-  const begin = await postJson(fetchFn, "/api/register/begin", { invitationCode, name, email });
+  const beginPayload =
+    orgName === "" ? { invitationCode, name, email } : { invitationCode, name, email, orgName };
+  const begin = await postJson(fetchFn, "/api/register/begin", beginPayload);
   if (begin.kind === "error") return { ok: false, code: begin.code };
   if (!isCreationOptions(begin.body)) return { ok: false, code: "unknown" };
 
@@ -325,16 +395,16 @@ export async function register(
   }
   if (!isPublicKeyCredential(credential)) return { ok: false, code: "authenticator_failed" };
 
+  const finishPayload =
+    orgName === ""
+      ? { invitationCode, name, email, credential: credential.toJSON() }
+      : { invitationCode, name, email, orgName, credential: credential.toJSON() };
+
   const finish = await postJson(
     fetchFn,
     "/api/register/finish",
-    {
-      invitationCode,
-      name,
-      email,
-      // Posted unmodified: the server accepts toJSON() output as-is.
-      credential: credential.toJSON(),
-    },
+    // Posted unmodified: the server accepts toJSON() output as-is.
+    finishPayload,
     classifyFinishError,
   );
   if (finish.kind === "error") return { ok: false, code: finish.code };

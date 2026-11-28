@@ -2,10 +2,16 @@ import { expect, rs, test } from "@rstest/core";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "./App";
+import * as actualRegister from "./lib/register" with { rstest: "importActual" };
 import { createRouter, createTestRouter } from "./router";
 
 rs.mock("@/lib/login", () => ({
   login: rs.fn(async () => ({ ok: false, code: "cancelled" })),
+}));
+
+rs.mock("@/lib/register", () => ({
+  ...actualRegister,
+  preRegister: rs.fn(async () => ({ ok: true, org: null })),
 }));
 
 rs.mock("@/lib/session", () => ({
@@ -55,7 +61,7 @@ test("/#register=<code> opens the registration dialog pre-filled and scrubs the 
   const { router } = renderAt(`/#register=${INVITE_CODE}`);
 
   expect(screen.getByRole("dialog", { name: "Welcome to susu.dev" })).toBeInTheDocument();
-  expect(screen.getByText("susu_inv_••••xxxx")).toBeInTheDocument();
+  expect(await screen.findByText("susu_inv_••••xxxx")).toBeInTheDocument();
   expect(screen.getByLabelText("Full name")).toBeInTheDocument();
   await waitFor(() => expect(router.state.location.hash).toBe(""));
 
@@ -90,7 +96,7 @@ test("navigating to /#register=<code> while already on home opens the dialog", a
   });
 
   expect(screen.getByRole("dialog", { name: "Welcome to susu.dev" })).toBeInTheDocument();
-  expect(screen.getByText("susu_inv_••••xxxx")).toBeInTheDocument();
+  expect(await screen.findByText("susu_inv_••••xxxx")).toBeInTheDocument();
   await waitFor(() => expect(router.state.location.hash).toBe(""));
 });
 

@@ -16,9 +16,13 @@ import { login } from "@/lib/login";
 import { LOGIN_ERROR_MESSAGES, REGISTER_ERROR_MESSAGES } from "@/lib/passkeyMessages";
 import {
   INVITE_CODE_PREFIX,
+  type InvitedOrg,
   isValidCode,
   isValidEmail,
   isValidName,
+  isValidOrgName,
+  preRegister,
+  type RegisterErrorCode,
   register,
 } from "@/lib/register";
 import { type SootVariant, sootSrc, sootSrcSet } from "./InkStage";
@@ -46,7 +50,19 @@ export type View = "login" | "register";
 /** `idle` is only seen in the login view before the ceremony starts, or after a register. */
 type Status = { kind: "idle" } | { kind: "waiting" } | { kind: "error"; message: string };
 
+type PreRegisterState =
+  | { kind: "idle" }
+  | { kind: "checking"; code: string }
+  | { kind: "valid"; code: string; org: InvitedOrg | null }
+  | { kind: "invalid"; code: string; codeError: RegisterErrorCode };
+
 const IDLE: Status = { kind: "idle" };
+const PRE_REGISTER_IDLE: PreRegisterState = { kind: "idle" };
+const PRE_REGISTER_ERROR_DELAY_MS = 300;
+
+function roleWithArticle(role: string): string {
+  return `${/^[aeiou]/i.test(role) ? "an" : "a"} ${role}`;
+}
 
 const PALETTES: readonly PaletteKey[] = ["sumi", "twilight", "nocturne"];
 
@@ -83,10 +99,19 @@ export function LoginDialog({
   const codeInputRef = useRef<HTMLInputElement | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const emailInputRef = useRef<HTMLInputElement | null>(null);
+  const orgNameInputRef = useRef<HTMLInputElement | null>(null);
   const wasOpenRef = useRef(false);
   // Guards against starting a second ceremony while one is in flight.
   const inFlightRef = useRef(false);
   const mountedRef = useRef(true);
+  // Whether to collapse the code field and focus Full name once preRegister succeeds.
+  const autoCollapseRef = useRef(false);
+  const focusNameRef = useRef(false);
+  // Pre-filled and pasted codes surface pre-register errors immediately; typing debounces them.
+  const immediateErrorRef = useRef(false);
+  const justPastedRef = useRef(false);
+  const pendingErrorRef = useRef<{ code: string; codeError: RegisterErrorCode } | null>(null);
+  const errorTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const triggerRefRef = useRef(triggerRef);
   triggerRefRef.current = triggerRef;
   const onSignedInRef = useRef(onSignedIn);
@@ -102,6 +127,7 @@ export function LoginDialog({
   const codeId = useId();
   const nameId = useId();
   const emailId = useId();
+  const orgNameId = useId();
 
   const [view, setView] = useState<View>("login");
   const [stagePalette, setStagePalette] = useState<PaletteKey>("sumi");
@@ -111,7 +137,9 @@ export function LoginDialog({
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  // Whether the code field is expanded. It collapses once the code has the right shape.
+  const [orgName, setOrgName] = useState("");
+  const [preRegisterState, setPreRegisterState] = useState<PreRegisterState>(PRE_REGISTER_IDLE);
+  // Whether the code field is expanded. It collapses once preRegister confirms the code.
   const [editingCode, setEditingCode] = useState(true);
   const [codeTouched, setCodeTouched] = useState(false);
   const [submitAttempted, setSubmitAttempted] = useState(false);
@@ -145,18 +173,29 @@ export function LoginDialog({
   }, []);
 
   const runRegister = useCallback(async () => {
-    if (inFlightRef.current || !isValidCode(code) || !isValidName(name) || !isValidEmail(email)) {
+    const trimmed = code.trim();
+    if (
+      inFlightRef.current ||
+      preRegisterState.kind !== "valid" ||
+      preRegisterState.code !== trimmed ||
+      !isValidName(name) ||
+      !isValidEmail(email) ||
+      (preRegisterState.org === null && !isValidOrgName(orgName))
+    ) {
       return;
     }
     inFlightRef.current = true;
     setStatus({ kind: "waiting" });
-    const result = await register({ code, name, email });
+    const result = await register(
+      preRegisterState.org === null ? { code, name, email, orgName } : { code, name, email },
+    );
     inFlightRef.current = false;
     if (!mountedRef.current) return;
     if (!result.ok) {
       // A bad code needs the field back; everything else is a retry of the passkey.
       if (result.code === "invitation_rejected" || result.code === "invalid_invitation") {
         setEditingCode(true);
+        setPreRegisterState({ kind: "invalid", code: trimmed, codeError: result.code });
       }
       setStatus({ kind: "error", message: REGISTER_ERROR_MESSAGES[result.code] });
       return;
@@ -165,13 +204,16 @@ export function LoginDialog({
     setCode("");
     setName("");
     setEmail("");
+    setOrgName("");
+    setPreRegisterState(PRE_REGISTER_IDLE);
+    autoCollapseRef.current = false;
     setEditingCode(true);
     setCodeTouched(false);
     setSubmitAttempted(false);
     setStatus(IDLE);
     setNotice("You're all set! Sign in to continue.");
     setView("login");
-  }, [code, name, email]);
+  }, [code, name, email, orgName, preRegisterState]);
 
   // Open/close the native dialog, and kick off the passkey as soon as the dialog opens.
   useEffect(() => {
@@ -194,10 +236,15 @@ export function LoginDialog({
       } else {
         const prefilled = (initialCodeRef.current ?? "").trim();
         const valid = isValidCode(prefilled);
+        autoCollapseRef.current = valid;
+        immediateErrorRef.current = valid;
+        justPastedRef.current = false;
         setCode(prefilled);
-        setEditingCode(!valid);
+        setEditingCode(true);
         setCodeTouched(prefilled !== "" && !valid);
-        queueMicrotask(() => (valid ? nameInputRef : codeInputRef).current?.focus());
+        if (!valid) {
+          queueMicrotask(() => codeInputRef.current?.focus());
+        }
       }
     } else {
       if (dialog.open) {
@@ -207,9 +254,16 @@ export function LoginDialog({
           dialog.removeAttribute("open");
         }
       }
+      autoCollapseRef.current = false;
+      immediateErrorRef.current = false;
+      justPastedRef.current = false;
+      pendingErrorRef.current = null;
+      clearTimeout(errorTimerRef.current);
       setCode("");
       setName("");
       setEmail("");
+      setOrgName("");
+      setPreRegisterState(PRE_REGISTER_IDLE);
       setEditingCode(true);
       setCodeTouched(false);
       setSubmitAttempted(false);
@@ -219,6 +273,47 @@ export function LoginDialog({
       }
     }
   }, [open, runLogin]);
+
+  // Validate the invitation code with POST /api/pre-register as soon as it has a valid shape.
+  useEffect(() => {
+    clearTimeout(errorTimerRef.current);
+    pendingErrorRef.current = null;
+    if (!open || view !== "register") return;
+    const trimmed = code.trim();
+    if (!isValidCode(trimmed)) {
+      setPreRegisterState(PRE_REGISTER_IDLE);
+      return;
+    }
+    let cancelled = false;
+    setPreRegisterState({ kind: "checking", code: trimmed });
+    void preRegister(trimmed).then((result) => {
+      if (cancelled || !mountedRef.current) return;
+      if (result.ok) {
+        setPreRegisterState({ kind: "valid", code: trimmed, org: result.org });
+        if (autoCollapseRef.current) {
+          autoCollapseRef.current = false;
+          focusNameRef.current = true;
+          setEditingCode(false);
+        }
+        return;
+      }
+      autoCollapseRef.current = false;
+      setEditingCode(true);
+      if (immediateErrorRef.current) {
+        setPreRegisterState({ kind: "invalid", code: trimmed, codeError: result.code });
+        return;
+      }
+      pendingErrorRef.current = { code: trimmed, codeError: result.code };
+      errorTimerRef.current = setTimeout(() => {
+        pendingErrorRef.current = null;
+        setPreRegisterState({ kind: "invalid", code: trimmed, codeError: result.code });
+      }, PRE_REGISTER_ERROR_DELAY_MS);
+    });
+    return () => {
+      cancelled = true;
+      clearTimeout(errorTimerRef.current);
+    };
+  }, [open, view, code]);
 
   const handleCancel = (event: SyntheticEvent<HTMLDialogElement>) => {
     event.preventDefault();
@@ -238,7 +333,18 @@ export function LoginDialog({
     }
   };
 
+  const handleCodePaste = () => {
+    justPastedRef.current = true;
+  };
+
   const handleCodeChange = (value: string) => {
+    autoCollapseRef.current = false;
+    if (justPastedRef.current) {
+      justPastedRef.current = false;
+      immediateErrorRef.current = true;
+    } else {
+      immediateErrorRef.current = false;
+    }
     setCode(value);
     if (status.kind === "error") setStatus(IDLE);
   };
@@ -253,21 +359,47 @@ export function LoginDialog({
     if (status.kind === "error") setStatus(IDLE);
   };
 
-  // Once the code looks right, tuck the field away.
+  const handleOrgNameChange = (value: string) => {
+    setOrgName(value);
+    if (status.kind === "error") setStatus(IDLE);
+  };
+
+  const flushPendingCodeError = (trimmed: string) => {
+    immediateErrorRef.current = true;
+    const pending = pendingErrorRef.current;
+    if (pending && pending.code === trimmed) {
+      clearTimeout(errorTimerRef.current);
+      pendingErrorRef.current = null;
+      setPreRegisterState({ kind: "invalid", code: trimmed, codeError: pending.codeError });
+    }
+  };
+
+  // Once pre-register confirms the code, tuck the field away.
   const handleCodeBlur = () => {
-    if (code.trim() !== "") setCodeTouched(true);
-    if (isValidCode(code)) setEditingCode(false);
+    const trimmed = code.trim();
+    if (trimmed !== "") setCodeTouched(true);
+    if (preRegisterState.kind === "valid" && preRegisterState.code === trimmed) {
+      setEditingCode(false);
+    } else if (preRegisterState.kind === "checking" && preRegisterState.code === trimmed) {
+      autoCollapseRef.current = true;
+      flushPendingCodeError(trimmed);
+    }
   };
 
   const handleCodeKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key !== "Enter") return;
     const value = event.currentTarget.value;
-    if (isValidCode(value) && name === "") {
+    const trimmed = value.trim();
+    if (preRegisterState.kind === "valid" && preRegisterState.code === trimmed && name === "") {
       event.preventDefault();
+      setEditingCode(false);
       queueMicrotask(() => nameInputRef.current?.focus());
-    } else if (!isValidCode(value)) {
+    } else if (!isValidCode(value) || preRegisterState.kind === "invalid") {
       event.preventDefault();
-      if (value.trim() !== "") setCodeTouched(true);
+      if (trimmed !== "") setCodeTouched(true);
+    } else if (preRegisterState.kind === "checking") {
+      event.preventDefault();
+      flushPendingCodeError(trimmed);
     }
   };
 
@@ -279,6 +411,7 @@ export function LoginDialog({
   };
 
   const handleEditCode = () => {
+    autoCollapseRef.current = false;
     setEditingCode(true);
     queueMicrotask(() => codeInputRef.current?.focus());
   };
@@ -286,7 +419,8 @@ export function LoginDialog({
   const handleRegisterSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSubmitAttempted(true);
-    if (!isValidCode(code)) {
+    const trimmed = code.trim();
+    if (preRegisterState.kind !== "valid" || preRegisterState.code !== trimmed) {
       setEditingCode(true);
       queueMicrotask(() => codeInputRef.current?.focus());
       return;
@@ -299,13 +433,20 @@ export function LoginDialog({
       emailInputRef.current?.focus();
       return;
     }
+    if (preRegisterState.org === null && !isValidOrgName(orgName)) {
+      orgNameInputRef.current?.focus();
+      return;
+    }
     void runRegister();
   };
 
   const waiting = status.kind === "waiting";
   const trimmedCode = code.trim();
-  const codeValid = isValidCode(code);
-  const codeCollapsed = codeValid && !editingCode;
+  const codeShapeValid = isValidCode(code);
+  const codeVerified = preRegisterState.kind === "valid" && preRegisterState.code === trimmedCode;
+  const codeServerInvalid =
+    preRegisterState.kind === "invalid" && preRegisterState.code === trimmedCode;
+  const codeCollapsed = codeVerified && !editingCode;
   const codePrefixBroken =
     trimmedCode !== "" &&
     !INVITE_CODE_PREFIX.startsWith(trimmedCode) &&
@@ -313,21 +454,31 @@ export function LoginDialog({
   const codeHasBadChars =
     trimmedCode.startsWith(INVITE_CODE_PREFIX) &&
     trimmedCode.length > INVITE_CODE_PREFIX.length &&
-    !codeValid;
+    !codeShapeValid;
   const showCodeHint =
-    !codeValid &&
+    !codeShapeValid &&
     (submitAttempted ||
       (trimmedCode !== "" && (codeTouched || codePrefixBroken || codeHasBadChars)));
+  const codeInvalid = codeServerInvalid || showCodeHint;
 
-  const showDetails = codeValid || name !== "" || email !== "" || status.kind !== "idle";
+  const showDetails = codeVerified;
+  useEffect(() => {
+    if (showDetails && focusNameRef.current) {
+      focusNameRef.current = false;
+      nameInputRef.current?.focus();
+    }
+  }, [showDetails]);
+  const invitedOrg = codeVerified ? preRegisterState.org : null;
   const nameValid = isValidName(name);
   const showNameHint = submitAttempted && !nameValid;
   const emailValid = isValidEmail(email);
   const showEmailHint = submitAttempted && !emailValid;
+  const orgNameValid = isValidOrgName(orgName);
+  const showOrgNameHint = submitAttempted && invitedOrg === null && !orgNameValid;
 
   const sootPalette = paletteProp ?? stagePalette;
   const sootVariant: SootVariant =
-    status.kind === "error" ? "blazer" : view === "login" ? "cape" : "nehru";
+    status.kind === "error" || codeServerInvalid ? "blazer" : view === "login" ? "cape" : "nehru";
 
   const title = view === "login" ? "Sign in to susu.dev" : "Welcome to susu.dev";
   const description =
@@ -336,7 +487,9 @@ export function LoginDialog({
         ? "Your account is ready. Confirm on your device to sign in."
         : "Confirm on your device to continue."
       : showDetails
-        ? "Add your name and email to finish setting up your account."
+        ? invitedOrg !== null
+          ? `You've been invited to join ${invitedOrg.name} as ${roleWithArticle(invitedOrg.role)}.`
+          : "Add your name and email to finish setting up your account."
         : "susu.dev is invite-only. Enter your invitation code to get started.";
 
   return (
@@ -463,25 +616,39 @@ export function LoginDialog({
                       className="landing-field-input landing-field-input-code"
                       value={code}
                       disabled={waiting}
+                      aria-invalid={codeInvalid ? "true" : undefined}
+                      onPaste={handleCodePaste}
                       onChange={(event) => handleCodeChange(event.target.value)}
                       onBlur={handleCodeBlur}
                       onKeyDown={handleCodeKeyDown}
                     />
                     <span
                       className="landing-field-check"
-                      data-valid={codeValid ? "true" : undefined}
+                      data-valid={codeVerified ? "true" : undefined}
                       aria-hidden="true"
                     >
                       <CheckIcon />
                     </span>
                   </div>
-                  {showCodeHint && (
-                    <span className="landing-field-hint">
-                      Invitation codes start with {INVITE_CODE_PREFIX} and use only letters,
-                      numbers, hyphens, or underscores.
+                  {codeServerInvalid ? (
+                    <span className="landing-field-hint landing-field-hint-error">
+                      {REGISTER_ERROR_MESSAGES[preRegisterState.codeError]}
                     </span>
+                  ) : (
+                    showCodeHint && (
+                      <span className="landing-field-hint landing-field-hint-error">
+                        Invitation codes start with {INVITE_CODE_PREFIX} and use only letters,
+                        numbers, hyphens, or underscores.
+                      </span>
+                    )
                   )}
                 </div>
+              )}
+
+              {!showDetails && status.kind === "error" && (
+                <p role="alert" className="landing-dialog-alert">
+                  {status.message}
+                </p>
               )}
 
               {showDetails && (
@@ -552,6 +719,41 @@ export function LoginDialog({
                       </span>
                     )}
                   </div>
+
+                  {invitedOrg === null && (
+                    <div className="landing-field">
+                      <label htmlFor={orgNameId} className="landing-field-label">
+                        Organization name
+                      </label>
+                      <div className="landing-input-wrap">
+                        <input
+                          ref={orgNameInputRef}
+                          id={orgNameId}
+                          name="org-name"
+                          type="text"
+                          autoComplete="organization"
+                          placeholder="(optional)"
+                          className="landing-field-input"
+                          value={orgName}
+                          disabled={waiting}
+                          aria-invalid={showOrgNameHint ? "true" : undefined}
+                          onChange={(event) => handleOrgNameChange(event.target.value)}
+                        />
+                        <span
+                          className="landing-field-check"
+                          data-valid={orgName.trim() !== "" && orgNameValid ? "true" : undefined}
+                          aria-hidden="true"
+                        >
+                          <CheckIcon />
+                        </span>
+                      </div>
+                      {showOrgNameHint && (
+                        <span className="landing-field-hint landing-field-hint-error">
+                          Please enter a shorter organization name without invisible characters.
+                        </span>
+                      )}
+                    </div>
+                  )}
 
                   {status.kind === "waiting" && (
                     <p role="status" aria-live="polite" className="landing-dialog-status">
