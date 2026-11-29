@@ -56,7 +56,33 @@ export const CONSENT_ERROR_MESSAGES: Record<ConsentErrorCode, string> = {
   invalid_request:
     "This sign-in link is invalid or has expired (they last 10 minutes). Go back to Pages and start again.",
   invalid_consent: "We couldn't complete this sign-in. Go back to Pages and start again.",
+  invalid_agent_name:
+    "Enter an agent name between 1 and 256 characters without control characters.",
+  invalid_agent_profile:
+    "The selected character isn't valid. Pick another character and try again.",
+  invalid_scope: "One or more selected agent permissions aren't valid.",
   unavailable: "Sign-in isn't available right now. Try again in a moment.",
+  network: "Can't reach the server. Check your connection and try again.",
+  unknown: "Something went wrong. Please try again.",
+};
+
+/** What a failed third-party / MCP consent approval means to the user. */
+export const AGENT_CONSENT_ERROR_MESSAGES: Record<ConsentErrorCode, string> = {
+  unauthenticated: "Your session ended. Sign in again to continue.",
+  agent_limit_reached:
+    "You've reached the limit of 25 active agents. Pick an existing agent or revoke an unused one first.",
+  agent_not_found: "That agent is no longer available. Choose another agent or create a new one.",
+  consent_replayed:
+    "This authorization request was already used. Go back to the app and start again.",
+  invalid_request:
+    "This authorization link is invalid or has expired (they last 10 minutes). Go back to the app and start again.",
+  invalid_consent: "We couldn't complete this authorization. Go back to the app and start again.",
+  invalid_agent_name:
+    "Enter an agent name between 1 and 256 characters without control characters.",
+  invalid_agent_profile:
+    "The selected character isn't valid. Pick another character and try again.",
+  invalid_scope: "One or more selected agent permissions aren't valid.",
+  unavailable: "Authorization isn't available right now. Try again in a moment.",
   network: "Can't reach the server. Check your connection and try again.",
   unknown: "Something went wrong. Please try again.",
 };

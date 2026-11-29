@@ -907,6 +907,10 @@
   font-family: var(--font-ui);
 }
 
+.ink-sheet[data-wide="true"] {
+  width: min(94vw, 540px);
+}
+
 .ink-sheet-brand {
   align-self: flex-start;
   font-family: var(--font-editorial);

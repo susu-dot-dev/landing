@@ -1,0 +1,269 @@
+/* OAuth consent screen: existing agent picker, scope selector, and sprite grid.
+   Inherits all palette custom properties from .landing-stage. */
+
+.consent-scope-chips {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.consent-scope-chips code {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--sheet-rule);
+  background: var(--sheet-bg);
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: var(--sheet-ink);
+}
+
+.consent-section-toggle {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.consent-toggle-btn {
+  padding: 8px 10px;
+  border: 1px solid var(--sheet-input-border);
+  background: var(--sheet-input-bg);
+  color: var(--sheet-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    color 0.16s ease,
+    background-color 0.16s ease;
+}
+
+.consent-toggle-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--sheet-bg);
+  color: var(--sheet-ink);
+  font-weight: 600;
+}
+
+.consent-agent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.consent-agent-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1.5px solid var(--sheet-input-border);
+  background: var(--sheet-input-bg);
+  color: var(--sheet-ink);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    background-color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.consent-agent-card[data-selected="true"] {
+  border-color: var(--accent);
+  background: var(--sheet-bg);
+  box-shadow: 2px 2px 0 var(--sheet-shadow-offset);
+}
+
+.consent-agent-radio {
+  margin-top: 12px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+
+.consent-agent-sprite {
+  width: 44px;
+  height: 44px;
+  padding: 3px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--sheet-ink) 10%, transparent);
+  object-fit: contain;
+  flex-shrink: 0;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--sheet-ink) 18%, transparent));
+}
+
+.consent-agent-info {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+.consent-agent-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--sheet-ink);
+  overflow-wrap: anywhere;
+}
+
+.consent-agent-empty-scopes {
+  font-size: 11.5px;
+  color: var(--sheet-muted);
+}
+
+.consent-create-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 9px 12px;
+  border: 1px dashed var(--sheet-input-border);
+  background: transparent;
+  color: var(--sheet-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    color 0.16s ease,
+    background-color 0.16s ease;
+}
+
+.consent-create-trigger:hover,
+.consent-create-trigger:focus-visible {
+  border-color: var(--accent);
+  background: var(--sheet-input-bg);
+  color: var(--sheet-ink);
+}
+
+.consent-mode-back {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.consent-fieldset {
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+
+.consent-sprite-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (max-width: 480px) {
+  .consent-sprite-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.consent-sprite-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 4px;
+  border: 1.5px solid var(--sheet-input-border);
+  background: var(--sheet-input-bg);
+  color: var(--sheet-muted);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    color 0.16s ease,
+    background-color 0.16s ease;
+}
+
+.consent-sprite-option[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--sheet-bg);
+  color: var(--sheet-ink);
+  font-weight: 600;
+}
+
+.consent-sprite-thumb {
+  width: 44px;
+  height: 44px;
+  padding: 3px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--sheet-ink) 10%, transparent);
+  object-fit: contain;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--sheet-ink) 18%, transparent));
+}
+
+.consent-scope-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 170px;
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid var(--sheet-rule);
+  background: var(--sheet-input-bg);
+}
+
+.consent-scope-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px;
+  cursor: pointer;
+}
+
+.consent-scope-option input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+
+.consent-scope-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.consent-scope-name {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--sheet-ink);
+}
+
+.consent-scope-id {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: var(--sheet-muted);
+}
+
+.consent-scope-desc {
+  font-size: 11.5px;
+  color: var(--sheet-muted);
+}
+
+.consent-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.consent-deny-btn {
+  align-self: center;
+}
+
+.consent-warning-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}

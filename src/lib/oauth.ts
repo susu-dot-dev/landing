@@ -1,12 +1,14 @@
+import type { SootVariant } from "@/components/landing/InkStage";
 import { apiUrl } from "./api";
 
 /**
  * Client for the browser half of authsu's OAuth flow (see authsu docs/oauth_design.md).
  *
- * authsu's authorize endpoint is a browser navigation that answers 302 to the UI. For a
- * trusted first-party client such as Pages it lands on {UI_ORIGIN}/oauth/login?request=<sealed>.
- * That page needs a session and nothing else: it approves without a consent screen and
- * without naming an agent, and the server answers `{redirect}`, which the page navigates to.
+ * authsu's authorize endpoint is a browser navigation that answers 302 to the UI:
+ * - For a trusted first-party login (e.g. Pages), it lands on `{UI_ORIGIN}/oauth/login?request=`,
+ *   which approves without a consent screen and without naming an agent.
+ * - For a third-party / MCP resource, it lands on `{UI_ORIGIN}/oauth/consent?request=`,
+ *   where the user picks an existing agent or creates a new one.
  *
  * Like the other lib modules, nothing here throws and every dependency is injectable.
  */
@@ -17,13 +19,24 @@ export const REQUEST_PARAM = "request";
 /** sessionStorage key for the sealed request that survives the registration detour. */
 export const PENDING_REQUEST_KEY = "susu.oauth.pending";
 
+/** Agent selection sent with a third-party approval on POST /api/oauth/consent. */
+export type ConsentAgentChoice =
+  | { id: string }
+  | {
+      new: {
+        name: string;
+        profile: { sprite: SootVariant };
+        scopes: string[];
+      };
+    };
+
 /** What the UI branches on after a consent call. */
 export type ConsentErrorCode =
   /** 401: the session ended mid-flow. Sign in again and retry the same request. */
   | "unauthenticated"
-  /** 409 agent_limit_reached: no Pages agent yet, and the user is at the agent limit. */
+  /** 409 agent_limit_reached: the user is at the active agent limit. */
   | "agent_limit_reached"
-  /** 404 agent_not_found: the user revoked the agent this login is tied to. */
+  /** 404 agent_not_found: the chosen agent no longer exists or was revoked. */
   | "agent_not_found"
   /** 409 consent_replayed: this request was already answered (a double submit). */
   | "consent_replayed"
@@ -31,6 +44,12 @@ export type ConsentErrorCode =
   | "invalid_request"
   /** 400 invalid_consent: the body did not fit the request. A bug on our side. */
   | "invalid_consent"
+  /** 400 invalid_agent_name: the new agent name was rejected by authsu. */
+  | "invalid_agent_name"
+  /** 400 invalid_agent_profile: the new agent profile (sprite) was rejected by authsu. */
+  | "invalid_agent_profile"
+  /** 400 invalid_scope: one or more selected agent scopes were rejected by authsu. */
+  | "invalid_scope"
   /** 5xx: retry later. */
   | "unavailable"
   /** Network failure or an unreadable response. */
@@ -48,6 +67,9 @@ export function classifyConsentError(status: number, code: string | undefined): 
   if (status === 404 && code === "agent_not_found") return "agent_not_found";
   if (status === 400 && code === "invalid_oauth_request") return "invalid_request";
   if (status === 400 && code === "invalid_consent") return "invalid_consent";
+  if (status === 400 && code === "invalid_agent_name") return "invalid_agent_name";
+  if (status === 400 && code === "invalid_agent_profile") return "invalid_agent_profile";
+  if (status === 400 && code === "invalid_scope") return "invalid_scope";
   return "unknown";
 }
 
@@ -66,15 +88,17 @@ export function isNavigable(redirect: unknown): redirect is string {
 }
 
 /**
- * POST /api/oauth/consent for a first-party login. `approve: false` refuses, and the returned
- * redirect then carries `access_denied`. No `agent` member is ever sent: for a first-party
- * login the server refuses one with 400 invalid_consent.
+ * POST /api/oauth/consent. `approve: false` refuses, and the returned redirect carries
+ * `access_denied`. For a first-party login, omit `agent`; for a third-party consent approval,
+ * pass the chosen existing agent or the new agent to create atomically with the grant.
  */
 export async function submitConsent(
   request: string,
   approve: boolean,
+  agent?: ConsentAgentChoice,
   fetchFn: typeof fetch = (...args) => fetch(...args),
 ): Promise<ConsentResult> {
+  const payload = agent === undefined ? { request, approve } : { request, approve, agent };
   let response: Response;
   try {
     response = await fetchFn(apiUrl("/api/oauth/consent"), {
@@ -82,7 +106,7 @@ export async function submitConsent(
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       credentials: "include",
       cache: "no-store",
-      body: JSON.stringify({ request, approve }),
+      body: JSON.stringify(payload),
     });
   } catch {
     return { ok: false, code: "network" };
@@ -104,12 +128,22 @@ export async function submitConsent(
   return { ok: false, code: classifyConsentError(response.status, code) };
 }
 
-/** What GET /api/oauth/request says about a pending request. Both fields are optional copy. */
-export type OAuthRequestView = { clientName: string | null; clientHost: string | null };
+/** What GET /api/oauth/request says about a pending request. */
+export type OAuthRequestView = {
+  clientName: string | null;
+  clientHost: string | null;
+  clientId: string | null;
+  redirectHost: string | null;
+  resource: string | null;
+  resourceName: string | null;
+  scopes: string[];
+  openid: boolean;
+  expiresAt: number | null;
+};
 
 /**
- * GET /api/oauth/request?request=. Needs no credential. Used only to name the app in the
- * "Signing you in to ..." line, so any failure is simply null: the page works without it.
+ * GET /api/oauth/request?request=. Needs no credential. Returns the details of the pending
+ * authorization request for the login and consent pages, or null on any failure.
  */
 export async function fetchOAuthRequest(
   request: string,
@@ -125,9 +159,22 @@ export async function fetchOAuthRequest(
       },
     );
     if (!response.ok) return null;
-    const body = (await response.json()) as { clientName?: unknown; clientHost?: unknown } | null;
+    const body = (await response.json()) as Record<string, unknown> | null;
     const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : null);
-    return { clientName: text(body?.clientName), clientHost: text(body?.clientHost) };
+    const scopes = Array.isArray(body?.scopes)
+      ? body.scopes.filter((s): s is string => typeof s === "string" && s !== "")
+      : [];
+    return {
+      clientName: text(body?.clientName),
+      clientHost: text(body?.clientHost),
+      clientId: text(body?.clientId),
+      redirectHost: text(body?.redirectHost),
+      resource: text(body?.resource),
+      resourceName: text(body?.resourceName),
+      scopes,
+      openid: body?.openid === true,
+      expiresAt: typeof body?.expiresAt === "number" ? body.expiresAt : null,
+    };
   } catch {
     return null;
   }

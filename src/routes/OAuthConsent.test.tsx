@@ -1,0 +1,385 @@
+import { afterEach, beforeEach, expect, rs, test } from "@rstest/core";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { RouterProvider } from "react-router";
+import * as actualAgents from "@/lib/agents" with { rstest: "importActual" };
+import * as actualOAuth from "@/lib/oauth" with { rstest: "importActual" };
+import { createTestRouter } from "@/router";
+
+type DialogProps = { open: boolean; mode: string; onSignedIn: () => void; onClose: () => void };
+
+function FakeDialog(props: DialogProps) {
+  return props.open ? (
+    <div role="dialog" aria-label={`dialog-${props.mode}`}>
+      <button type="button" onClick={props.onSignedIn}>
+        finish sign-in
+      </button>
+      <button type="button" onClick={props.onClose}>
+        close dialog
+      </button>
+    </div>
+  ) : null;
+}
+
+const mocks = rs.hoisted(() => ({
+  fetchSession: rs.fn(),
+  submitConsent: rs.fn(),
+  fetchOAuthRequest: rs.fn(),
+  listAllAgents: rs.fn(),
+}));
+
+rs.mock("@/lib/session", () => ({ fetchSession: mocks.fetchSession, fetchUserName: rs.fn() }));
+rs.mock("@/lib/login", () => ({ login: rs.fn() }));
+rs.mock("@/lib/oauth", () => ({
+  ...actualOAuth,
+  submitConsent: mocks.submitConsent,
+  fetchOAuthRequest: mocks.fetchOAuthRequest,
+}));
+rs.mock("@/lib/agents", () => ({
+  ...actualAgents,
+  listAllAgents: mocks.listAllAgents,
+}));
+rs.mock("@/components/landing/LoginDialog", () => ({ LoginDialog: FakeDialog }));
+
+const PENDING = "susu.oauth.pending";
+const REDIRECT = "http://localhost:51234/cb?code=abc";
+const DENIED = "http://localhost:51234/cb?error=access_denied";
+const assign = rs.fn();
+
+const REQUEST_VIEW: actualOAuth.OAuthRequestView = {
+  clientName: "Claude Code",
+  clientHost: "claude.ai",
+  clientId: "https://claude.ai/oauth/client.json",
+  redirectHost: "localhost:51234",
+  resource: "https://app.susu.dev/mcp",
+  resourceName: "Susu Pages MCP",
+  scopes: ["mcp:read", "mcp:write"],
+  openid: false,
+  expiresAt: 1700000600,
+};
+
+const ACTIVE_AGENT: actualAgents.Agent = {
+  id: "agent-1",
+  name: "Coding Assistant",
+  scopes: ["agent:read", "org:read"],
+  status: "active",
+  createdAt: 1700000000,
+  labels: [],
+  profile: { sprite: "cape" },
+};
+
+const BARE_AGENT: actualAgents.Agent = {
+  id: "agent-2",
+  name: "Minimal Bot",
+  scopes: [],
+  status: "active",
+  createdAt: 1700000001,
+  labels: [],
+  profile: {},
+};
+
+const renderAt = (path: string) => render(<RouterProvider router={createTestRouter([path])} />);
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+beforeEach(() => {
+  sessionStorage.clear();
+  assign.mockReset();
+  mocks.fetchSession.mockReset();
+  mocks.submitConsent.mockReset();
+  mocks.fetchOAuthRequest.mockReset().mockResolvedValue(REQUEST_VIEW);
+  mocks.listAllAgents.mockReset().mockResolvedValue({ ok: true, data: [] });
+  rs.stubGlobal("location", { ...window.location, assign });
+});
+
+afterEach(() => {
+  rs.unstubAllGlobals();
+});
+
+test("with no request anywhere it shows an incomplete-link alert and calls nothing", async () => {
+  renderAt("/oauth/consent");
+  expect(await screen.findByRole("alert")).toHaveTextContent("looks incomplete");
+  expect(mocks.fetchSession).not.toHaveBeenCalled();
+  expect(mocks.fetchOAuthRequest).not.toHaveBeenCalled();
+});
+
+test("when GET /api/oauth/request fails it shows an invalid_request error and clears storage", async () => {
+  sessionStorage.setItem(PENDING, "stored");
+  mocks.fetchOAuthRequest.mockResolvedValue(null);
+  mocks.fetchSession.mockResolvedValue({ userId: "u", role: "member" });
+  renderAt("/oauth/consent");
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("invalid or has expired");
+  expect(sessionStorage.getItem(PENDING)).toBeNull();
+  expect(mocks.listAllAgents).not.toHaveBeenCalled();
+});
+
+test("signed-out flow opens login dialog, supports register, and loads agents after sign-in", async () => {
+  mocks.fetchSession.mockResolvedValue(null);
+  mocks.listAllAgents.mockResolvedValue({ ok: true, data: [ACTIVE_AGENT] });
+  renderAt("/oauth/consent?request=sealed");
+
+  await screen.findByRole("dialog", { name: "dialog-login" });
+  expect(sessionStorage.getItem(PENDING)).toBe("sealed");
+
+  await userEvent.click(screen.getByRole("button", { name: "close dialog" }));
+  await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  expect(await screen.findByRole("dialog", { name: "dialog-login" })).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole("button", { name: "close dialog" }));
+  await userEvent.click(screen.getByRole("button", { name: /Create an account/ }));
+  expect(await screen.findByRole("dialog", { name: "dialog-register" })).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole("button", { name: "finish sign-in" }));
+  expect(await screen.findByRole("radio", { name: /Coding Assistant/ })).toBeInTheDocument();
+});
+
+test("cancelling while signed out abandons when no session exists, or refuses when one does", async () => {
+  mocks.fetchSession.mockResolvedValue(null);
+  const first = renderAt("/oauth/consent?request=sealed");
+  await screen.findByRole("dialog");
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(
+    await screen.findByRole("heading", { name: "Authorization cancelled" }),
+  ).toBeInTheDocument();
+  expect(mocks.submitConsent).not.toHaveBeenCalled();
+  expect(sessionStorage.getItem(PENDING)).toBeNull();
+  first.unmount();
+
+  mocks.fetchSession
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ userId: "u", role: "member" });
+  mocks.submitConsent.mockResolvedValue({ ok: true, redirect: DENIED });
+  renderAt("/oauth/consent?request=sealed");
+  await screen.findByRole("dialog");
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(assign).toHaveBeenCalledWith(DENIED));
+  expect(mocks.submitConsent).toHaveBeenCalledWith("sealed", false, undefined);
+});
+
+test("existing agent picker filters non-selectable agents and approves the chosen agent", async () => {
+  mocks.fetchSession.mockResolvedValue({ userId: "u", role: "member" });
+  mocks.listAllAgents.mockResolvedValue({
+    ok: true,
+    data: [
+      { ...ACTIVE_AGENT, id: "fp", name: "Pages", firstParty: true },
+      { ...ACTIVE_AGENT, id: "sb", name: "Sandboxed", sandboxId: "sb-1" },
+      { ...ACTIVE_AGENT, id: "rev", name: "Revoked", status: "revoked" },
+      ACTIVE_AGENT,
+      BARE_AGENT,
+    ],
+  });
+  mocks.submitConsent.mockResolvedValue({ ok: true, redirect: REDIRECT });
+
+  renderAt("/oauth/consent?request=sealed");
+
+  expect(await screen.findByText("Pick an agent for Claude Code.")).toBeInTheDocument();
+  expect(screen.queryByText("claude.ai")).not.toBeInTheDocument();
+  expect(screen.queryByText("localhost:51234")).not.toBeInTheDocument();
+  expect(screen.queryByText("mcp:read")).not.toBeInTheDocument();
+  expect(screen.queryByText("Pages")).not.toBeInTheDocument();
+  expect(screen.queryByText("Sandboxed")).not.toBeInTheDocument();
+  expect(screen.queryByText("Revoked")).not.toBeInTheDocument();
+
+  const firstRadio = screen.getByRole("radio", { name: /Coding Assistant/ });
+  const secondRadio = screen.getByRole("radio", { name: /Minimal Bot/ });
+  expect(firstRadio).toBeChecked();
+  expect(screen.getByText("No authsu scopes")).toBeInTheDocument();
+
+  await userEvent.click(secondRadio);
+  expect(secondRadio).toBeChecked();
+
+  await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(assign).toHaveBeenCalledWith(REDIRECT));
+  expect(mocks.submitConsent).toHaveBeenCalledWith("sealed", true, { id: "agent-2" });
+  expect(sessionStorage.getItem(PENDING)).toBeNull();
+});
+
+test("create new agent with standard preset, custom sprite, and validation", async () => {
+  mocks.fetchSession.mockResolvedValue({ userId: "u", role: "member" });
+  mocks.listAllAgents.mockResolvedValue({ ok: true, data: [ACTIVE_AGENT] });
+  mocks.submitConsent.mockResolvedValue({ ok: true, redirect: REDIRECT });
+
+  renderAt("/oauth/consent?request=sealed");
+  await screen.findByRole("radio", { name: /Coding Assistant/ });
+
+  // Switch to create mode and back once to verify progressive disclosure
+  await userEvent.click(screen.getByRole("button", { name: "Create new agent" }));
+  await userEvent.click(screen.getByRole("button", { name: "Use an existing agent" }));
+  await userEvent.click(screen.getByRole("button", { name: "Create new agent" }));
+
+  // Empty name validation
+  await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+  expect(screen.getByText("Please enter a name for this agent.")).toBeInTheDocument();
+  expect(mocks.submitConsent).not.toHaveBeenCalled();
+
+  // Overlong name validation
+  const nameInput = screen.getByLabelText("Agent name");
+  await userEvent.type(nameInput, "a".repeat(257));
+  expect(
+    screen.getByText("Agent names must be 256 characters or fewer without control characters."),
+  ).toBeInTheDocument();
+
+  // Valid name + pick sprite + keep Standard preset
+  await userEvent.clear(nameInput);
+  await userEvent.type(nameInput, "  My MCP Agent  ");
+  await userEvent.click(screen.getByRole("button", { name: "Kavi" }));
+  expect(screen.getByRole("button", { name: "Kavi" })).toHaveAttribute("aria-pressed", "true");
+
+  await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(assign).toHaveBeenCalledWith(REDIRECT));
+  expect(mocks.submitConsent).toHaveBeenCalledWith("sealed", true, {
+    new: {
+      name: "My MCP Agent",
+      profile: { sprite: "nehru" },
+      scopes: [...actualAgents.STANDARD_AGENT_SCOPES],
+    },
+  });
+});
+
+test("create new agent with custom scopes when user has no existing agents", async () => {
+  mocks.fetchSession.mockResolvedValue({ userId: "u", role: "member" });
+  mocks.fetchOAuthRequest.mockResolvedValue({
+    ...REQUEST_VIEW,
+    clientName: null,
+    clientHost: "mcp.example",
+    redirectHost: null,
+    resourceName: null,
+    scopes: [],
+  });
+  mocks.listAllAgents.mockResolvedValue({ ok: true, data: [] });
+  mocks.submitConsent.mockResolvedValue({ ok: true, redirect: REDIRECT });
+
+  renderAt("/oauth/consent?request=sealed");
+  expect(await screen.findByRole("heading", { name: "Authorize mcp.example" })).toBeInTheDocument();
+
+  const nameInput = screen.getByLabelText("Agent name");
+  expect(nameInput).toHaveAttribute("placeholder", "e.g. Claude Code");
+  await userEvent.type(nameInput, "Custom Bot");
+
+  // Toggle to Custom, switch back to Standard, then back to Custom
+  await userEvent.click(screen.getByRole("button", { name: "Custom" }));
+  await userEvent.click(screen.getByRole("button", { name: "Standard" }));
+  await userEvent.click(screen.getByRole("button", { name: "Custom" }));
+
+  // Uncheck a standard scope and check an additional non-admin scope
+  await userEvent.click(screen.getByLabelText(/Revoke sandboxes/));
+  await userEvent.click(screen.getByLabelText(/Revoke members/));
+
+  await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(assign).toHaveBeenCalledWith(REDIRECT));
+  expect(mocks.submitConsent).toHaveBeenCalledWith("sealed", true, {
+    new: {
+      name: "Custom Bot",
+      profile: { sprite: expect.stringMatching(/^(courier|blazer|cape|coat|nehru|sari)$/) },
+      scopes: ["agent:read", "agent:create", "org:read", "sandbox:create", "member:revoke"],
+    },
+  });
+});
+
+test("Deny sends approve: false and follows access_denied redirect", async () => {
+  mocks.fetchSession.mockResolvedValue({ userId: "u", role: "member" });
+  mocks.listAllAgents.mockResolvedValue({ ok: true, data: [ACTIVE_AGENT] });
+  const pending = deferred<{ ok: true; redirect: string }>();
+  mocks.submitConsent.mockReturnValue(pending.promise);
+
+  renderAt("/oauth/consent?request=sealed");
+  const deny = await screen.findByRole("button", { name: "Deny" });
+  deny.click();
+  deny.click();
+
+  expect(await screen.findByText("Declining Claude Code…")).toBeInTheDocument();
+  expect(mocks.submitConsent).toHaveBeenCalledTimes(1);
+  await act(async () => pending.resolve({ ok: true, redirect: DENIED }));
+  expect(assign).toHaveBeenCalledWith(DENIED);
+  expect(mocks.submitConsent).toHaveBeenCalledWith("sealed", false, undefined);
+});
+
+test("agent list failures: 401 returns to sign-in, other errors allow retry or create", async () => {
+  mocks.fetchSession.mockResolvedValue({ userId: "u", role: "member" });
+  mocks.listAllAgents
+    .mockResolvedValueOnce({ ok: false, code: "unauthenticated" })
+    .mockResolvedValueOnce({ ok: false, code: "unavailable" })
+    .mockResolvedValueOnce({ ok: true, data: [ACTIVE_AGENT] });
+
+  renderAt("/oauth/consent?request=sealed");
+  await screen.findByRole("dialog", { name: "dialog-login" });
+
+  await userEvent.click(screen.getByRole("button", { name: "finish sign-in" }));
+  expect(await screen.findByText(/Couldn't load your existing agents/)).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByRole("radio", { name: /Coding Assistant/ })).toBeInTheDocument();
+});
+
+test("handles submit errors: recoverable keeps form, 401 re-signs in, terminal ends flow", async () => {
+  mocks.fetchSession.mockResolvedValue({ userId: "u", role: "member" });
+  mocks.listAllAgents.mockResolvedValue({ ok: true, data: [ACTIVE_AGENT] });
+  mocks.submitConsent
+    .mockResolvedValueOnce({ ok: false, code: "agent_not_found" })
+    .mockResolvedValueOnce({ ok: false, code: "unauthenticated" })
+    .mockResolvedValueOnce({ ok: false, code: "consent_replayed" });
+
+  renderAt("/oauth/consent?request=sealed");
+  await screen.findByRole("radio", { name: /Coding Assistant/ });
+
+  // Recoverable error returns to ready state with inline alert
+  await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("no longer available");
+
+  // 401 returns to sign-in dialog
+  await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+  await screen.findByRole("dialog", { name: "dialog-login" });
+  await userEvent.click(screen.getByRole("button", { name: "finish sign-in" }));
+  await screen.findByRole("radio", { name: /Coding Assistant/ });
+
+  // Terminal error transitions to error state and clears pending request
+  await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("already used");
+  expect(sessionStorage.getItem(PENDING)).toBeNull();
+});
+
+test("in-flight unmount does not update state after unmount", async () => {
+  const req = deferred<actualOAuth.OAuthRequestView | null>();
+  mocks.fetchOAuthRequest.mockReturnValue(req.promise);
+  mocks.fetchSession.mockResolvedValue({ userId: "u", role: "member" });
+
+  const first = renderAt("/oauth/consent?request=sealed");
+  first.unmount();
+  await act(async () => req.resolve(REQUEST_VIEW));
+
+  // Unmount during loadAgents
+  mocks.fetchOAuthRequest.mockResolvedValue(REQUEST_VIEW);
+  const agentsReq = deferred<actualAgents.AgentResult<actualAgents.Agent[]>>();
+  mocks.listAllAgents.mockReturnValue(agentsReq.promise);
+  const second = renderAt("/oauth/consent?request=sealed");
+  await screen.findByText("Loading your agents…");
+  second.unmount();
+  await act(async () => agentsReq.resolve({ ok: true, data: [] }));
+
+  // Unmount during submitConsent
+  mocks.listAllAgents.mockResolvedValue({ ok: true, data: [ACTIVE_AGENT] });
+  const submitReq = deferred<actualOAuth.ConsentResult>();
+  mocks.submitConsent.mockReturnValue(submitReq.promise);
+  const third = renderAt("/oauth/consent?request=sealed");
+  await screen.findByRole("button", { name: "Approve" });
+  await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+  third.unmount();
+  await act(async () => submitReq.resolve({ ok: true, redirect: REDIRECT }));
+  expect(assign).not.toHaveBeenCalled();
+
+  // Unmount during cancelSignedOut
+  const sessionReq = deferred<null>();
+  mocks.fetchSession.mockResolvedValueOnce(null).mockReturnValueOnce(sessionReq.promise);
+  const fourth = renderAt("/oauth/consent?request=sealed");
+  await screen.findByRole("dialog");
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  fourth.unmount();
+  await act(async () => sessionReq.resolve(null));
+});

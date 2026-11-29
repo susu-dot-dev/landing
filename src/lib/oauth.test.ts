@@ -36,6 +36,9 @@ test("classifyConsentError maps status and code", () => {
   expect(classifyConsentError(404, "agent_not_found")).toBe("agent_not_found");
   expect(classifyConsentError(400, "invalid_oauth_request")).toBe("invalid_request");
   expect(classifyConsentError(400, "invalid_consent")).toBe("invalid_consent");
+  expect(classifyConsentError(400, "invalid_agent_name")).toBe("invalid_agent_name");
+  expect(classifyConsentError(400, "invalid_agent_profile")).toBe("invalid_agent_profile");
+  expect(classifyConsentError(400, "invalid_scope")).toBe("invalid_scope");
   expect(classifyConsentError(409, "other")).toBe("unknown");
   expect(classifyConsentError(400, undefined)).toBe("unknown");
 });
@@ -50,19 +53,62 @@ test("isNavigable accepts only http(s) URLs", () => {
 });
 
 describe("submitConsent", () => {
-  test("posts only {request, approve} with credentials, and returns the redirect", async () => {
+  test("posts only {request, approve} with credentials when agent is omitted", async () => {
     const { calls, fetchFn } = fetcher(json(200, { redirect: "https://pages.example/cb?code=c" }));
-    expect(await submitConsent("sealed", true, fetchFn)).toEqual({
+    expect(await submitConsent("sealed", true, undefined, fetchFn)).toEqual({
       ok: true,
       redirect: "https://pages.example/cb?code=c",
     });
     expect(calls[0]?.url).toBe("/api/oauth/consent");
     expect(calls[0]?.init?.method).toBe("POST");
     expect(calls[0]?.init?.credentials).toBe("include");
-    // Exactly these members: an `agent` would be refused with 400 invalid_consent.
+    // Exactly these members: an `agent` would be refused with 400 invalid_consent on first-party login.
     expect(JSON.parse(calls[0]?.init?.body as string)).toEqual({
       request: "sealed",
       approve: true,
+    });
+  });
+
+  test("posts agent choice when attaching an existing agent or creating a new one", async () => {
+    const existing = fetcher(json(200, { redirect: "http://localhost:5000/cb?code=1" }));
+    expect(await submitConsent("sealed", true, { id: "agent-1" }, existing.fetchFn)).toEqual({
+      ok: true,
+      redirect: "http://localhost:5000/cb?code=1",
+    });
+    expect(JSON.parse(existing.calls[0]?.init?.body as string)).toEqual({
+      request: "sealed",
+      approve: true,
+      agent: { id: "agent-1" },
+    });
+
+    const created = fetcher(json(200, { redirect: "http://localhost:5000/cb?code=2" }));
+    expect(
+      await submitConsent(
+        "sealed",
+        true,
+        {
+          new: {
+            name: "Claude Code",
+            profile: { sprite: "courier" },
+            scopes: ["agent:read"],
+          },
+        },
+        created.fetchFn,
+      ),
+    ).toEqual({
+      ok: true,
+      redirect: "http://localhost:5000/cb?code=2",
+    });
+    expect(JSON.parse(created.calls[0]?.init?.body as string)).toEqual({
+      request: "sealed",
+      approve: true,
+      agent: {
+        new: {
+          name: "Claude Code",
+          profile: { sprite: "courier" },
+          scopes: ["agent:read"],
+        },
+      },
     });
   });
 
@@ -70,7 +116,7 @@ describe("submitConsent", () => {
     const { calls, fetchFn } = fetcher(
       json(200, { redirect: "https://pages.example/cb?error=access_denied" }),
     );
-    const result = await submitConsent("sealed", false, fetchFn);
+    const result = await submitConsent("sealed", false, undefined, fetchFn);
     expect(result.ok).toBe(true);
     expect(JSON.parse(calls[0]?.init?.body as string)).toEqual({
       request: "sealed",
@@ -80,12 +126,17 @@ describe("submitConsent", () => {
 
   test("an unusable redirect is unknown, never navigated to", async () => {
     expect(
-      await submitConsent("s", true, fetcher(json(200, { redirect: "javascript:x" })).fetchFn),
+      await submitConsent(
+        "s",
+        true,
+        undefined,
+        fetcher(json(200, { redirect: "javascript:x" })).fetchFn,
+      ),
     ).toEqual({
       ok: false,
       code: "unknown",
     });
-    expect(await submitConsent("s", true, fetcher(json(200, null)).fetchFn)).toEqual({
+    expect(await submitConsent("s", true, undefined, fetcher(json(200, null)).fetchFn)).toEqual({
       ok: false,
       code: "unknown",
     });
@@ -93,7 +144,7 @@ describe("submitConsent", () => {
 
   test("errors are classified from status and error.code", async () => {
     const err = (status: number, code?: string) =>
-      submitConsent("s", true, fetcher(json(status, { error: { code } })).fetchFn);
+      submitConsent("s", true, undefined, fetcher(json(status, { error: { code } })).fetchFn);
     expect(await err(401, "unauthenticated")).toEqual({ ok: false, code: "unauthenticated" });
     expect(await err(409, "agent_limit_reached")).toEqual({
       ok: false,
@@ -101,17 +152,27 @@ describe("submitConsent", () => {
     });
     expect(await err(404, "agent_not_found")).toEqual({ ok: false, code: "agent_not_found" });
     expect(await err(409, "consent_replayed")).toEqual({ ok: false, code: "consent_replayed" });
+    expect(await err(400, "invalid_agent_name")).toEqual({
+      ok: false,
+      code: "invalid_agent_name",
+    });
+    expect(await err(400, "invalid_scope")).toEqual({ ok: false, code: "invalid_scope" });
     expect(await err(500)).toEqual({ ok: false, code: "unavailable" });
   });
 
   test("a non-JSON error body and a network failure never throw", async () => {
     expect(
-      await submitConsent("s", true, fetcher(new Response("nope", { status: 502 })).fetchFn),
+      await submitConsent(
+        "s",
+        true,
+        undefined,
+        fetcher(new Response("nope", { status: 502 })).fetchFn,
+      ),
     ).toEqual({
       ok: false,
       code: "unavailable",
     });
-    expect(await submitConsent("s", true, fetcher("network").fetchFn)).toEqual({
+    expect(await submitConsent("s", true, undefined, fetcher("network").fetchFn)).toEqual({
       ok: false,
       code: "network",
     });
@@ -129,21 +190,45 @@ describe("submitConsent", () => {
 });
 
 describe("fetchOAuthRequest", () => {
-  test("reads the client name and host, escaping the request", async () => {
+  test("reads full request view, escaping the request parameter", async () => {
     const { calls, fetchFn } = fetcher(
-      json(200, { clientName: "Pages", clientHost: "app.susu.dev" }),
+      json(200, {
+        clientName: "Claude Code",
+        clientHost: "claude.ai",
+        clientId: "https://claude.ai/oauth/client.json",
+        redirectHost: "localhost:51234",
+        resource: "https://app.susu.dev/mcp",
+        resourceName: "Susu Pages MCP",
+        scopes: ["mcp:read", "mcp:write", "", 123],
+        openid: true,
+        expiresAt: 1700000600,
+      }),
     );
     expect(await fetchOAuthRequest("a+b/c", fetchFn)).toEqual({
-      clientName: "Pages",
-      clientHost: "app.susu.dev",
+      clientName: "Claude Code",
+      clientHost: "claude.ai",
+      clientId: "https://claude.ai/oauth/client.json",
+      redirectHost: "localhost:51234",
+      resource: "https://app.susu.dev/mcp",
+      resourceName: "Susu Pages MCP",
+      scopes: ["mcp:read", "mcp:write"],
+      openid: true,
+      expiresAt: 1700000600,
     });
     expect(calls[0]?.url).toBe("/api/oauth/request?request=a%2Bb%2Fc");
   });
 
-  test("missing or empty fields are null", async () => {
+  test("missing or empty fields fall back cleanly", async () => {
     expect(await fetchOAuthRequest("s", fetcher(json(200, { clientName: "" })).fetchFn)).toEqual({
       clientName: null,
       clientHost: null,
+      clientId: null,
+      redirectHost: null,
+      resource: null,
+      resourceName: null,
+      scopes: [],
+      openid: false,
+      expiresAt: null,
     });
   });
 
