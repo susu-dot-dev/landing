@@ -10,6 +10,7 @@
   },
   "scripts": {
     "dev": "rsbuild dev",
+    "dev:mock": "MOCK_API=1 rsbuild dev",
     "build": "rsbuild build",
     "preview": "rsbuild preview",
     "typecheck": "tsc --noEmit",

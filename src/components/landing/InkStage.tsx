@@ -37,8 +37,14 @@ export function pickNextPalette(random: () => number = Math.random): PaletteKey 
 export function resolveInitialPalette(
   explicit?: PaletteKey,
   random: () => number = Math.random,
+  search: string = window.location.search,
 ): PaletteKey {
   if (explicit) return explicit;
+  const fromQuery = new URLSearchParams(search).get("theme");
+  if (isPaletteKey(fromQuery)) {
+    delete document.documentElement.dataset.palette;
+    return fromQuery;
+  }
   const bootPalette = document.documentElement.dataset.palette;
   if (isPaletteKey(bootPalette)) {
     delete document.documentElement.dataset.palette;
@@ -155,6 +161,7 @@ export function InkSheetPage({
   title,
   description,
   soot,
+  wide,
   children,
 }: {
   createCityscape?: CityscapeFactory;
@@ -162,6 +169,7 @@ export function InkSheetPage({
   title?: string;
   description?: string;
   soot?: SootVariant;
+  wide?: boolean;
   children: ReactNode;
 }) {
   const paletteRef = useRef<PaletteKey | null>(null);
@@ -172,7 +180,7 @@ export function InkSheetPage({
     <div className="landing-stage" data-palette={palette}>
       <InkBackdrop palette={palette} createCityscape={createCityscape} />
       <main className="landing-stage-content ink-sheet-layout">
-        <div className="ink-sheet">
+        <div className="ink-sheet" data-wide={wide ? "true" : undefined}>
           <div className="landing-dialog-sheet">
             {title !== undefined ? (
               <>
