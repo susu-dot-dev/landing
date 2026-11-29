@@ -2,6 +2,7 @@ import { createBrowserRouter, createMemoryRouter, type RouteObject } from "react
 import { Home } from "@/routes/Home";
 import { Layout } from "@/routes/Layout";
 import { NotFound } from "@/routes/NotFound";
+import { OAuthConsent } from "@/routes/OAuthConsent";
 import { OAuthError } from "@/routes/OAuthError";
 import { OAuthLogin } from "@/routes/OAuthLogin";
 import { Profile } from "@/routes/Profile";
@@ -14,6 +15,7 @@ export const routes: RouteObject[] = [
       { index: true, Component: Home },
       { path: "profile", Component: Profile },
       { path: "oauth/login", Component: OAuthLogin },
+      { path: "oauth/consent", Component: OAuthConsent },
       { path: "oauth/error", Component: OAuthError },
       { path: "*", Component: NotFound },
     ],
