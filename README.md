@@ -25,6 +25,7 @@ Node `^20.19.0 || >=22.12.0` and pnpm.
 ```sh
 pnpm install
 pnpm dev            # http://localhost:3000, hot reloading
+pnpm dev:mock       # http://localhost:3000 with mocked /api/* (MOCK_API=1)
 pnpm test           # run tests once
 pnpm test:watch     # re-run tests on change
 pnpm coverage       # tests + coverage, fails below 100%
@@ -39,6 +40,12 @@ pnpm preview        # serve dist/ locally
 
 Dev proxies `/api` to `http://localhost:8787` (authsu's `make dev`), so
 requests stay same-origin and cookies work without CORS.
+
+To drive UI routes without running `authsu`, run `MOCK_API=1 pnpm dev` (or
+`pnpm dev:mock`). The dev middleware in `dev/mockApi.ts` serves canned `/api/*`
+responses and accepts a scenario via `?mock=<scenario>` on the page URL, a
+`susu_mock` cookie, or `MOCK_SCENARIO` (`ready`, `empty`, `signed-out`,
+`invalid`, `agents-error`).
 
 ## Layout
 

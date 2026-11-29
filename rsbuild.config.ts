@@ -1,6 +1,7 @@
 import { defineConfig } from "@rsbuild/core";
 import { pluginReact } from "@rsbuild/plugin-react";
 import { pluginTailwindcss } from "@rsbuild/plugin-tailwindcss";
+import { mockApiMiddleware } from "./dev/mockApi.ts";
 
 // Static, client-only SPA: `rsbuild build` writes dist/, which is uploaded to
 // S3/R2 and served as-is. There is no server runtime.
@@ -16,6 +17,8 @@ const apiBaseUrl =
 const appUrl =
   process.env.PUBLIC_APP_URL ??
   (process.env.NODE_ENV === "production" ? "https://app.susu.dev" : "http://localhost:9894");
+
+const mockApiEnabled = process.env.MOCK_API === "1";
 
 export default defineConfig({
   plugins: [pluginReact(), pluginTailwindcss()],
@@ -53,9 +56,24 @@ export default defineConfig({
     publicDir: { name: "public", copyOnBuild: true },
     // Client-side routing: unknown paths serve index.html (dev and preview).
     historyApiFallback: true,
-    // Same-origin API in dev: run authsu with `make dev` (:8787).
-    proxy: {
-      "/api": { target: "http://localhost:8787", changeOrigin: true },
-    },
+    // Same-origin API in dev: run authsu with `make dev` (:8787), or set MOCK_API=1.
+    ...(mockApiEnabled
+      ? {}
+      : {
+          proxy: {
+            "/api": { target: "http://localhost:8787", changeOrigin: true },
+          },
+        }),
   },
+  ...(mockApiEnabled
+    ? {
+        dev: {
+          setupMiddlewares: [
+            (middlewares) => {
+              middlewares.unshift(mockApiMiddleware);
+            },
+          ],
+        },
+      }
+    : {}),
 });

@@ -134,4 +134,16 @@ test("InkSheetPage renders a title without a soot when soot is omitted", () => {
   expect(screen.getByRole("heading", { name: "Just a title" })).toBeInTheDocument();
   expect(container.querySelector(".landing-dialog-hero")).not.toHaveAttribute("data-has-soot");
   expect(container.querySelector(".landing-dialog-soot-img")).toBeNull();
+  expect(container.querySelector(".ink-sheet")).not.toHaveAttribute("data-wide");
+});
+
+test("InkSheetPage sets data-wide when wide is true", () => {
+  mockMotion();
+  const { create } = stub();
+  const { container } = render(
+    <InkSheetPage createCityscape={create} initialPalette="sumi" wide>
+      <p>body</p>
+    </InkSheetPage>,
+  );
+  expect(container.querySelector(".ink-sheet")).toHaveAttribute("data-wide", "true");
 });

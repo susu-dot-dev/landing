@@ -72,10 +72,16 @@
         try {
           const palettes = ["sumi", "twilight", "nocturne"];
           const bgByPalette = { sumi: "#f3ece0", twilight: "#dce2ea", nocturne: "#17202b" };
-          const prev = sessionStorage.getItem("susu-palette");
-          const candidates = palettes.filter((p) => p !== prev);
-          const next = candidates[Math.floor(Math.random() * candidates.length)] || "sumi";
-          sessionStorage.setItem("susu-palette", next);
+          const fromQuery = new URLSearchParams(location.search).get("theme");
+          let next;
+          if (palettes.includes(fromQuery)) {
+            next = fromQuery;
+          } else {
+            const prev = sessionStorage.getItem("susu-palette");
+            const candidates = palettes.filter((p) => p !== prev);
+            next = candidates[Math.floor(Math.random() * candidates.length)] || "sumi";
+            sessionStorage.setItem("susu-palette", next);
+          }
           document.documentElement.dataset.palette = next;
           document.documentElement.style.backgroundColor = bgByPalette[next];
         } catch {}
