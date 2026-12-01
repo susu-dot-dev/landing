@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import type { PaletteKey } from "@/canvas/types";
 import {
@@ -11,18 +11,24 @@ import {
 import { LoginDialog, type View } from "@/components/landing/LoginDialog";
 import "@/components/oauth/consent.css";
 import {
+  AGENT_PERMISSION_GROUPS,
+  AGENT_PERMISSIONS,
   AGENT_SCOPE_PRESETS,
-  AGENT_SCOPES,
   AGENT_SPRITES,
   type Agent,
+  type AgentPermission,
   type AgentScopePreset,
   type AgentScopePresetId,
+  combineAgentPermissions,
   DEFAULT_AGENT_SCOPE_PRESET,
   DEFAULT_AGENT_SPRITE,
   isSelectableConsentAgent,
   isValidAgentName,
   listAllAgents,
-  STANDARD_AGENT_SCOPES,
+  missingRequestedPermissions,
+  permissionLabel,
+  resolveStandardPermissions,
+  splitAgentPermissions,
 } from "@/lib/agents";
 import {
   type ConsentAgentChoice,
@@ -41,14 +47,14 @@ import { navigateTo } from "./OAuthLogin";
 
 /**
  * Third-party / MCP OAuth consent screen. authsu's authorize endpoint sends the browser here as
- * `/oauth/consent?request=<sealed>` for any non-first-party resource (such as an MCP server).
+ * `/oauth/consent?request=<sealed>` for any non-trusted client.
  *
  * The page:
  *   1. loads the pending request details (`GET /api/oauth/request`) and checks for a session;
  *   2. runs passkey sign-in if the user is signed out;
- *   3. loads the user's active non-first-party, non-sandbox agents (`GET /api/agent`);
- *   4. lets the user pick an existing agent or create a new one (name, soot sprite, and
- *      authsu scopes tied to the agent itself);
+ *   3. loads the user's active non-sandbox agents (`GET /api/agent`);
+ *   4. lets the user pick an existing agent or create a new one with unified permissions
+ *      (partitioned into `scopes` and `appScopes` on submit);
  *   5. submits `POST /api/oauth/consent` and navigates to the returned redirect.
  */
 
@@ -75,6 +81,38 @@ const TERMINAL: ReadonlySet<ConsentErrorCode> = new Set([
 
 const SIGN_IN: State = { kind: "signin", mode: "login", dialog: true };
 
+const MAX_AGENT_CARD_PILLS = 5;
+
+function PermissionCheckboxList({
+  items,
+  selectedPermissions,
+  onToggle,
+  className = "consent-scope-list",
+}: {
+  items: readonly AgentPermission[];
+  selectedPermissions: readonly string[];
+  onToggle: (id: string) => void;
+  className?: string;
+}) {
+  return (
+    <div className={className}>
+      {items.map((permission) => (
+        <label key={permission.id} className="consent-scope-option">
+          <input
+            type="checkbox"
+            checked={selectedPermissions.includes(permission.id)}
+            onChange={() => onToggle(permission.id)}
+          />
+          <span className="consent-scope-meta">
+            <span className="consent-scope-name">{permission.label}</span>
+            <span className="consent-scope-desc">{permission.description}</span>
+          </span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
 function randomAgentSprite(): SootVariant {
   const index = Math.floor(Math.random() * AGENT_SPRITES.length);
   return (AGENT_SPRITES[index] as (typeof AGENT_SPRITES)[number]).id;
@@ -95,10 +133,13 @@ export function OAuthConsent() {
 
   const [pickerMode, setPickerMode] = useState<PickerMode>("create");
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
+  const [expandedAgentIds, setExpandedAgentIds] = useState<ReadonlySet<string>>(() => new Set());
   const [newName, setNewName] = useState("");
   const [sprite, setSprite] = useState<SootVariant>(randomAgentSprite);
   const [scopeMode, setScopeMode] = useState<ScopeMode>(DEFAULT_AGENT_SCOPE_PRESET);
-  const [selectedScopes, setSelectedScopes] = useState<string[]>(() => [...STANDARD_AGENT_SCOPES]);
+  const [selectedPermissions, setSelectedPermissions] = useState<string[]>(() =>
+    resolveStandardPermissions(),
+  );
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [submitError, setSubmitError] = useState<ConsentErrorCode | null>(null);
 
@@ -161,6 +202,7 @@ export function OAuthConsent() {
         return;
       }
       setRequestView(view);
+      setSelectedPermissions(resolveStandardPermissions(view.scopes));
       if (session) {
         void loadAgents();
       } else {
@@ -222,6 +264,14 @@ export function OAuthConsent() {
       ? null
       : (AGENT_SCOPE_PRESETS.find((preset) => preset.id === scopeMode) as AgentScopePreset);
 
+  const presetPermissions = useMemo(() => {
+    if (!activePreset) return selectedPermissions;
+    if (activePreset.id === "standard") {
+      return resolveStandardPermissions(requestView?.scopes);
+    }
+    return [...activePreset.permissions];
+  }, [activePreset, requestView?.scopes, selectedPermissions]);
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSubmitError(null);
@@ -237,20 +287,40 @@ export function OAuthConsent() {
       return;
     }
 
-    const scopes = activePreset ? [...activePreset.scopes] : selectedScopes;
+    const { scopes, appScopes } = splitAgentPermissions(presetPermissions);
     void answer(true, {
       new: {
         name: newName.trim(),
         profile: { sprite },
         scopes,
+        appScopes,
       },
     });
   };
 
-  const toggleScope = (scopeId: string) => {
-    setSelectedScopes((prev) =>
-      prev.includes(scopeId) ? prev.filter((id) => id !== scopeId) : [...prev, scopeId],
+  const togglePermission = (permissionId: string) => {
+    setSelectedPermissions((prev) =>
+      prev.includes(permissionId)
+        ? prev.filter((id) => id !== permissionId)
+        : [...prev, permissionId],
     );
+    setSubmitError(null);
+  };
+
+  const toggleAgentPermissions = (agentId: string) => {
+    setExpandedAgentIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(agentId)) next.delete(agentId);
+      else next.add(agentId);
+      return next;
+    });
+  };
+
+  const selectScopeMode = (nextMode: ScopeMode) => {
+    if (nextMode === "custom" && scopeMode !== "custom") {
+      setSelectedPermissions(presetPermissions);
+    }
+    setScopeMode(nextMode);
     setSubmitError(null);
   };
 
@@ -258,6 +328,16 @@ export function OAuthConsent() {
   const signedOut = state.kind === "signin";
   const isError = state.kind === "error" || state.kind === "missing";
   const showNameHint = submitAttempted && pickerMode === "create" && !isValidAgentName(newName);
+
+  const selectedAgent =
+    pickerMode === "existing" ? agents.find((a) => a.id === selectedAgentId) : undefined;
+  const heroSoot: SootVariant = isError
+    ? "blazer"
+    : state.kind === "ready"
+      ? pickerMode === "create"
+        ? sprite
+        : (selectedAgent?.profile.sprite ?? DEFAULT_AGENT_SPRITE)
+      : "courier";
 
   const sheetTitle =
     state.kind === "abandoned"
@@ -272,7 +352,9 @@ export function OAuthConsent() {
       : signedOut
         ? `Sign in to choose an agent for ${app}.`
         : state.kind === "ready"
-          ? `Pick an agent for ${app}.`
+          ? pickerMode === "existing"
+            ? `Choose which agent acts for ${app}.`
+            : `Create an agent and choose what ${app} can do.`
           : state.kind === "working" || state.kind === "redirecting"
             ? state.approve
               ? `Taking you back to ${app} now.`
@@ -281,14 +363,18 @@ export function OAuthConsent() {
               ? `You can close this tab, or head back to ${app} anytime.`
               : undefined;
 
+  const primaryGroups = AGENT_PERMISSION_GROUPS.filter((g) => !g.advanced);
+  const advancedPermissions = AGENT_PERMISSIONS.filter((p) => p.group === "advanced");
+  const selectedAdvancedCount = advancedPermissions.filter((p) =>
+    selectedPermissions.includes(p.id),
+  ).length;
+
   return (
     <InkSheetPage
       initialPalette={palette}
       title={sheetTitle}
       description={sheetDescription}
-      soot={
-        isError ? "blazer" : state.kind === "ready" && pickerMode === "create" ? sprite : "courier"
-      }
+      soot={heroSoot}
       wide={state.kind === "ready"}
     >
       <div aria-live="polite" className="landing-dialog-form">
@@ -337,6 +423,37 @@ export function OAuthConsent() {
 
         {state.kind === "ready" && requestView && (
           <form className="landing-dialog-form" onSubmit={handleSubmit} noValidate>
+            <section className="consent-request-card" aria-label="Authorization details">
+              <div className="consent-request-hosts">
+                {requestView.clientHost && (
+                  <span className="consent-host-badge">{requestView.clientHost}</span>
+                )}
+                {requestView.clientHost && requestView.resourceName && (
+                  <span className="consent-host-arrow" aria-hidden="true">
+                    →
+                  </span>
+                )}
+                {requestView.resourceName && (
+                  <span className="consent-resource-name">{requestView.resourceName}</span>
+                )}
+              </div>
+              {(requestView.scopes.length > 0 || requestView.openid) && (
+                <div className="consent-request-asks">
+                  <span className="consent-request-label">Requesting</span>
+                  <ul className="consent-perm-pills" aria-label="Requested permissions">
+                    {requestView.scopes.map((scope) => (
+                      <li key={scope} className="consent-perm-pill">
+                        {permissionLabel(scope)}
+                      </li>
+                    ))}
+                    {requestView.scopes.length === 0 && requestView.openid && (
+                      <li className="consent-perm-pill">Sign-in identity</li>
+                    )}
+                  </ul>
+                </div>
+              )}
+            </section>
+
             {agentsLoadFailed && (
               <div role="alert" className="landing-dialog-alert consent-warning-row">
                 <span>Couldn't load your existing agents. You can still create a new one.</span>
@@ -357,13 +474,24 @@ export function OAuthConsent() {
                   {agents.map((agent) => {
                     const agentSprite = agent.profile.sprite ?? DEFAULT_AGENT_SPRITE;
                     const selected = selectedAgentId === agent.id;
+                    const permissions = combineAgentPermissions(agent);
+                    const expanded = expandedAgentIds.has(agent.id);
+                    const visible = expanded
+                      ? permissions
+                      : permissions.slice(0, MAX_AGENT_CARD_PILLS);
+                    const overflow = permissions.length - MAX_AGENT_CARD_PILLS;
+                    const missing = selected
+                      ? missingRequestedPermissions(agent, requestView.scopes)
+                      : [];
+                    const radioId = `${nameId}-agent-${agent.id}`;
                     return (
-                      <label
+                      <div
                         key={agent.id}
                         className="consent-agent-card"
                         data-selected={selected ? "true" : undefined}
                       >
                         <input
+                          id={radioId}
                           type="radio"
                           name="selected-agent"
                           className="consent-agent-radio"
@@ -373,29 +501,55 @@ export function OAuthConsent() {
                             setSubmitError(null);
                           }}
                         />
-                        <img
-                          className="consent-agent-sprite"
-                          src={sootSrc(palette, agentSprite)}
-                          srcSet={sootSrcSet(palette, agentSprite)}
-                          sizes="44px"
-                          alt=""
-                          aria-hidden="true"
-                        />
-                        <span className="consent-agent-info">
-                          <span className="consent-agent-name">{agent.name}</span>
-                          {agent.scopes.length > 0 ? (
-                            <ul className="consent-scope-chips" aria-label={`${agent.name} scopes`}>
-                              {agent.scopes.map((scope) => (
-                                <li key={scope}>
-                                  <code>{scope}</code>
+                        <label htmlFor={radioId} className="consent-agent-sprite-link">
+                          <img
+                            className="consent-agent-sprite"
+                            src={sootSrc(palette, agentSprite)}
+                            srcSet={sootSrcSet(palette, agentSprite)}
+                            sizes="44px"
+                            alt=""
+                            aria-hidden="true"
+                          />
+                        </label>
+                        <div className="consent-agent-info">
+                          <label htmlFor={radioId} className="consent-agent-name">
+                            {agent.name}
+                          </label>
+                          {permissions.length > 0 ? (
+                            <ul
+                              className="consent-perm-pills"
+                              aria-label={`${agent.name} permissions`}
+                            >
+                              {visible.map((id) => (
+                                <li key={id} className="consent-perm-pill">
+                                  {permissionLabel(id)}
                                 </li>
                               ))}
+                              {overflow > 0 && (
+                                <li>
+                                  <button
+                                    type="button"
+                                    className="consent-perm-pill consent-perm-pill-toggle"
+                                    aria-expanded={expanded}
+                                    onClick={() => toggleAgentPermissions(agent.id)}
+                                  >
+                                    {expanded ? "Show less" : `+${overflow} more`}
+                                  </button>
+                                </li>
+                              )}
                             </ul>
                           ) : (
-                            <span className="consent-agent-empty-scopes">No authsu scopes</span>
+                            <span className="consent-agent-empty-scopes">No permissions</span>
                           )}
-                        </span>
-                      </label>
+                          {missing.length > 0 && (
+                            <span className="consent-agent-missing">
+                              Missing requested access:{" "}
+                              {missing.map((id) => permissionLabel(id)).join(", ")}. Access will be
+                              limited to what this agent holds.
+                            </span>
+                          )}
+                        </div>
+                      </div>
                     );
                   })}
                 </div>
@@ -426,6 +580,7 @@ export function OAuthConsent() {
                     </button>
                   </div>
                 )}
+
                 <div className="landing-field">
                   <label htmlFor={nameId} className="landing-field-label">
                     Agent name
@@ -454,72 +609,6 @@ export function OAuthConsent() {
                 </div>
 
                 <fieldset className="landing-field consent-fieldset">
-                  <legend className="landing-field-label">Agent permissions</legend>
-                  <div className="consent-section-toggle">
-                    {AGENT_SCOPE_PRESETS.map((preset) => (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        className="consent-toggle-btn"
-                        aria-pressed={scopeMode === preset.id}
-                        onClick={() => {
-                          setScopeMode(preset.id);
-                          setSubmitError(null);
-                        }}
-                      >
-                        {preset.label}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      className="consent-toggle-btn"
-                      aria-pressed={scopeMode === "custom"}
-                      onClick={() => {
-                        setScopeMode("custom");
-                        setSubmitError(null);
-                      }}
-                    >
-                      Custom
-                    </button>
-                  </div>
-
-                  {activePreset ? (
-                    <ul
-                      className="consent-scope-chips"
-                      aria-label={`${activePreset.label} agent scopes`}
-                    >
-                      {activePreset.scopes.map((scope) => (
-                        <li key={scope}>
-                          <code>{scope}</code>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <>
-                      <p className="landing-field-hint">
-                        Choose which permissions this agent holds.
-                      </p>
-                      <div className="consent-scope-list">
-                        {AGENT_SCOPES.map((scope) => (
-                          <label key={scope.id} className="consent-scope-option">
-                            <input
-                              type="checkbox"
-                              checked={selectedScopes.includes(scope.id)}
-                              onChange={() => toggleScope(scope.id)}
-                            />
-                            <span className="consent-scope-meta">
-                              <span className="consent-scope-name">{scope.label}</span>
-                              <code className="consent-scope-id">{scope.id}</code>
-                              <span className="consent-scope-desc">{scope.description}</span>
-                            </span>
-                          </label>
-                        ))}
-                      </div>
-                    </>
-                  )}
-                </fieldset>
-
-                <fieldset className="landing-field consent-fieldset">
                   <legend className="landing-field-label">Character</legend>
                   <div className="consent-sprite-grid">
                     {AGENT_SPRITES.map((option) => (
@@ -534,7 +623,7 @@ export function OAuthConsent() {
                           className="consent-sprite-thumb"
                           src={sootSrc(palette, option.id)}
                           srcSet={sootSrcSet(palette, option.id)}
-                          sizes="44px"
+                          sizes="40px"
                           alt=""
                           aria-hidden="true"
                         />
@@ -542,6 +631,80 @@ export function OAuthConsent() {
                       </button>
                     ))}
                   </div>
+                </fieldset>
+
+                <fieldset className="landing-field consent-fieldset">
+                  <legend className="landing-field-label">Permissions</legend>
+                  <div className="consent-section-toggle">
+                    {AGENT_SCOPE_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        className="consent-toggle-btn"
+                        aria-pressed={scopeMode === preset.id}
+                        onClick={() => selectScopeMode(preset.id)}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      className="consent-toggle-btn"
+                      aria-pressed={scopeMode === "custom"}
+                      onClick={() => selectScopeMode("custom")}
+                    >
+                      Custom
+                    </button>
+                  </div>
+
+                  {activePreset ? (
+                    <div className="consent-preset-summary">
+                      <p className="consent-preset-desc">{activePreset.description}</p>
+                      <ul
+                        className="consent-perm-pills"
+                        aria-label={`${activePreset.label} agent permissions`}
+                      >
+                        {presetPermissions.map((id) => (
+                          <li key={id} className="consent-perm-pill">
+                            {permissionLabel(id)}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : (
+                    <div className="consent-custom-groups">
+                      {primaryGroups.map((group) => {
+                        const items = AGENT_PERMISSIONS.filter((p) => p.group === group.id);
+                        return (
+                          <div key={group.id} className="consent-perm-group">
+                            <span className="consent-perm-group-title">{group.label}</span>
+                            <PermissionCheckboxList
+                              items={items}
+                              selectedPermissions={selectedPermissions}
+                              onToggle={togglePermission}
+                            />
+                          </div>
+                        );
+                      })}
+
+                      <details className="consent-advanced">
+                        <summary className="consent-advanced-summary">
+                          <span>Advanced account access</span>
+                          {selectedAdvancedCount > 0 && (
+                            <span className="consent-advanced-count">
+                              {selectedAdvancedCount} selected
+                            </span>
+                          )}
+                        </summary>
+                        <PermissionCheckboxList
+                          items={advancedPermissions}
+                          selectedPermissions={selectedPermissions}
+                          onToggle={togglePermission}
+                          className="consent-scope-list consent-advanced-list"
+                        />
+                      </details>
+                    </div>
+                  )}
                 </fieldset>
               </>
             )}

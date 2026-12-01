@@ -85,11 +85,11 @@ function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
 const DEMO_OAUTH_REQUEST = {
   clientName: "Claude Code",
   clientHost: "claude.ai",
-  clientId: "client_demo_1",
+  clientId: "https://claude.ai/oauth/client.json",
   redirectHost: "localhost:54321",
-  resource: "https://mcp.susu.dev",
-  resourceName: "susu MCP",
-  scopes: ["mcp:tools", "mcp:resources"],
+  resource: "https://app.susu.dev",
+  resourceName: "Susu Pages",
+  scopes: ["pages:read", "pages:write", "mcp:read", "mcp:write"],
   openid: false,
   expiresAt: Math.floor(Date.now() / 1000) + 600,
 };
@@ -98,7 +98,8 @@ const DEMO_AGENTS = [
   {
     id: "ag_demo_1",
     name: "Claude Code",
-    scopes: ["agent:read", "sandbox:create", "sandbox:revoke"],
+    scopes: ["agent:read", "org:read", "directory:read", "sandbox:create", "sandbox:revoke"],
+    appScopes: ["pages:read", "pages:write", "mcp:read", "mcp:write"],
     status: "active",
     createdAt: 1732800000,
     labels: [],
@@ -107,7 +108,8 @@ const DEMO_AGENTS = [
   {
     id: "ag_demo_2",
     name: "Researcher",
-    scopes: [],
+    scopes: ["agent:read", "org:read"],
+    appScopes: ["pages:read", "mcp:read"],
     status: "active",
     createdAt: 1732803600,
     labels: [],
@@ -141,7 +143,11 @@ export function mockApiMiddleware(
   next: () => void,
 ): void {
   const rawUrl = req.url ?? "";
-  if (!rawUrl.startsWith("/api/")) {
+  if (
+    !rawUrl.startsWith("/api/") &&
+    rawUrl !== "/oauth/userinfo" &&
+    !rawUrl.startsWith("/oauth/userinfo?")
+  ) {
     next();
     return;
   }
@@ -151,20 +157,17 @@ export function mockApiMiddleware(
   const method = (req.method ?? "GET").toUpperCase();
   const scenario = resolveScenario(req);
 
-  if (path === "/api/session" && method === "GET") {
+  if (path === "/oauth/userinfo" && method === "GET") {
     if (scenario === "signed-out") {
       sendJson(res, 401, { error: "unauthenticated" });
     } else {
-      sendJson(res, 200, { userId: "user_demo", role: "admin" });
-    }
-    return;
-  }
-
-  if (path.startsWith("/api/user/") && method === "GET") {
-    if (scenario === "signed-out") {
-      sendJson(res, 401, { error: "unauthenticated" });
-    } else {
-      sendJson(res, 200, { id: "user_demo", profile: { name: "Demo User" } });
+      sendJson(res, 200, {
+        sub: "user_demo",
+        oid: "org_demo",
+        name: "Demo User",
+        email: "demo@susu.dev",
+        email_verified: false,
+      });
     }
     return;
   }
@@ -233,8 +236,11 @@ export function mockApiMiddleware(
 
   if (path.startsWith("/api/key/") && (method === "PATCH" || method === "DELETE")) {
     if (method === "DELETE") {
-      res.statusCode = 204;
-      res.end();
+      sendJson(res, 200, {
+        ...DEMO_KEYS[0],
+        status: "revoked",
+        revokedAt: Math.floor(Date.now() / 1000),
+      });
       return;
     }
     void readJsonBody(req).then((body) => {

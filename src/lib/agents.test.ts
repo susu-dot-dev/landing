@@ -1,14 +1,22 @@
 import { afterEach, describe, expect, rs, test } from "@rstest/core";
 import {
+  AGENT_PERMISSIONS,
   AGENT_SCOPES,
   AGENT_SPRITES,
   type Agent,
+  APP_SCOPES,
+  combineAgentPermissions,
   isSelectableConsentAgent,
   isSootVariant,
   isValidAgentName,
   listAgents,
   listAllAgents,
-  STANDARD_AGENT_SCOPES,
+  missingRequestedPermissions,
+  permissionLabel,
+  READ_ONLY_AGENT_PERMISSIONS,
+  resolveStandardPermissions,
+  STANDARD_AGENT_PERMISSIONS,
+  splitAgentPermissions,
 } from "./agents";
 
 const json = (status: number, body?: unknown) => new Response(JSON.stringify(body), { status });
@@ -30,6 +38,7 @@ const rawAgent = (overrides: Record<string, unknown> = {}) => ({
   id: "agent-1",
   name: "Claude Code",
   scopes: ["agent:read"],
+  appScopes: ["pages:read", "pages:write"],
   status: "active",
   createdAt: 1700000000,
   labels: ["cli"],
@@ -41,7 +50,7 @@ afterEach(() => {
   rs.unstubAllGlobals();
 });
 
-test("sprite and scope catalogs contain the expected defaults", () => {
+test("sprite and unified permission catalogs contain the expected defaults", () => {
   expect(AGENT_SPRITES.map((s) => s.id)).toEqual([
     "courier",
     "blazer",
@@ -54,12 +63,66 @@ test("sprite and scope catalogs contain the expected defaults", () => {
   expect(isSootVariant("unknown")).toBe(false);
   expect(isSootVariant(42)).toBe(false);
 
-  const ids = new Set(AGENT_SCOPES.map((s) => s.id));
-  expect(ids.has("member:revoke")).toBe(true);
-  expect(ids.has("user:read")).toBe(false);
-  for (const scope of STANDARD_AGENT_SCOPES) {
-    expect(ids.has(scope)).toBe(true);
+  const authIds = new Set(AGENT_SCOPES.map((s) => s.id));
+  expect(authIds.has("member:revoke")).toBe(true);
+  expect(authIds.has("directory:read")).toBe(true);
+  expect(authIds.has("user:read")).toBe(false);
+
+  expect(APP_SCOPES.map((s) => s.id)).toEqual([
+    "pages:read",
+    "pages:write",
+    "pages:share",
+    "mcp:read",
+    "mcp:write",
+  ]);
+
+  const allIds = new Set(AGENT_PERMISSIONS.map((p) => p.id));
+  for (const id of [...STANDARD_AGENT_PERMISSIONS, ...READ_ONLY_AGENT_PERMISSIONS]) {
+    expect(allIds.has(id)).toBe(true);
   }
+  for (const permission of AGENT_PERMISSIONS) {
+    expect(permission.shortLabel).toBeTruthy();
+    expect(permissionLabel(permission.id)).toBe(permission.shortLabel);
+  }
+});
+
+test("permission helpers partition, combine, label, and diff permissions", () => {
+  expect(splitAgentPermissions(["pages:read", "sandbox:create", "mcp:write", "unknown"])).toEqual({
+    scopes: ["sandbox:create"],
+    appScopes: ["pages:read", "mcp:write"],
+  });
+
+  expect(
+    combineAgentPermissions({
+      scopes: ["agent:read", "pages:read"],
+      appScopes: ["pages:read", "mcp:read"],
+    }),
+  ).toEqual(["pages:read", "mcp:read", "agent:read"]);
+
+  expect(permissionLabel("pages:write")).toBe("Edit pages");
+  expect(permissionLabel("profile")).toBe("Profile info");
+  expect(permissionLabel("custom:scope")).toBe("custom:scope");
+
+  expect(
+    missingRequestedPermissions({ scopes: ["agent:read"], appScopes: ["pages:read"] }, [
+      "pages:read",
+      "pages:write",
+      "profile",
+      "pages:write",
+    ]),
+  ).toEqual(["pages:write"]);
+
+  expect(resolveStandardPermissions(["pages:share", "profile"])).toContain("pages:share");
+  expect(resolveStandardPermissions(["pages:share", "profile"])).not.toContain("profile");
+  expect(resolveStandardPermissions(["key:create", "member:revoke", "grant:revoke"])).not.toContain(
+    "key:create",
+  );
+  expect(resolveStandardPermissions(["key:create", "member:revoke", "grant:revoke"])).not.toContain(
+    "member:revoke",
+  );
+  expect(resolveStandardPermissions(["key:create", "member:revoke", "grant:revoke"])).not.toContain(
+    "grant:revoke",
+  );
 });
 
 test("isValidAgentName enforces 1..256 chars and rejects control characters", () => {
@@ -73,11 +136,12 @@ test("isValidAgentName enforces 1..256 chars and rejects control characters", ()
   expect(isValidAgentName("bad\u007fname")).toBe(false);
 });
 
-test("isSelectableConsentAgent keeps only active non-first-party non-sandbox agents", () => {
+test("isSelectableConsentAgent keeps only active non-sandbox agents", () => {
   const base: Agent = {
     id: "a1",
     name: "Worker",
     scopes: [],
+    appScopes: [],
     status: "active",
     createdAt: 1,
     labels: [],
@@ -85,7 +149,6 @@ test("isSelectableConsentAgent keeps only active non-first-party non-sandbox age
   };
   expect(isSelectableConsentAgent(base)).toBe(true);
   expect(isSelectableConsentAgent({ ...base, status: "revoked" })).toBe(false);
-  expect(isSelectableConsentAgent({ ...base, firstParty: true })).toBe(false);
   expect(isSelectableConsentAgent({ ...base, sandboxId: "sb-1" })).toBe(false);
 });
 
@@ -97,10 +160,10 @@ describe("listAgents", () => {
           rawAgent(),
           rawAgent({
             id: "agent-2",
+            appScopes: [],
             status: "revoked",
             revokedAt: 1700000100,
             sandboxId: "sb-1",
-            firstParty: true,
             labels: ["ok", 123],
             profile: { sprite: "not-a-sprite" },
           }),
@@ -125,6 +188,7 @@ describe("listAgents", () => {
             id: "agent-1",
             name: "Claude Code",
             scopes: ["agent:read"],
+            appScopes: ["pages:read", "pages:write"],
             status: "active",
             createdAt: 1700000000,
             labels: ["cli"],
@@ -134,18 +198,19 @@ describe("listAgents", () => {
             id: "agent-2",
             name: "Claude Code",
             scopes: ["agent:read"],
+            appScopes: [],
             status: "revoked",
             revokedAt: 1700000100,
             createdAt: 1700000000,
             labels: ["ok"],
             sandboxId: "sb-1",
-            firstParty: true,
             profile: {},
           },
           {
             id: "agent-3",
             name: "Claude Code",
             scopes: ["agent:read"],
+            appScopes: ["pages:read", "pages:write"],
             status: "active",
             createdAt: 1700000000,
             labels: [],
@@ -194,6 +259,15 @@ describe("listAgents", () => {
       await listAgents(
         undefined,
         fetcher(json(200, { agents: [rawAgent({ status: "bad" })] })).fetchFn,
+      ),
+    ).toEqual({
+      ok: false,
+      code: "unknown",
+    });
+    expect(
+      await listAgents(
+        undefined,
+        fetcher(json(200, { agents: [rawAgent({ appScopes: "bad" })] })).fetchFn,
       ),
     ).toEqual({
       ok: false,

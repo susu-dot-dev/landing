@@ -48,10 +48,8 @@ export const REGISTER_ERROR_MESSAGES: Record<RegisterErrorCode, string> = {
  */
 export const CONSENT_ERROR_MESSAGES: Record<ConsentErrorCode, string> = {
   unauthenticated: "Your session ended. Sign in again to continue.",
-  agent_limit_reached:
-    "You've reached the limit of 25 agents, so there's no room to set up your Pages sign-in. Revoke an agent you no longer use, then try again.",
-  agent_not_found:
-    "Your Pages agent was revoked, and that currently locks you out of Pages. Signing in again won't fix this, so please don't retry. Contact support for help getting access restored.",
+  agent_limit_reached: "We couldn't complete this sign-in. Go back to Pages and start again.",
+  agent_not_found: "We couldn't complete this sign-in. Go back to Pages and start again.",
   consent_replayed: "This sign-in was already used. Go back to Pages and start signing in again.",
   invalid_request:
     "This sign-in link is invalid or has expired (they last 10 minutes). Go back to Pages and start again.",
@@ -61,6 +59,7 @@ export const CONSENT_ERROR_MESSAGES: Record<ConsentErrorCode, string> = {
   invalid_agent_profile:
     "The selected character isn't valid. Pick another character and try again.",
   invalid_scope: "One or more selected agent permissions aren't valid.",
+  invalid_app_scopes: "One or more selected page permissions aren't valid.",
   unavailable: "Sign-in isn't available right now. Try again in a moment.",
   network: "Can't reach the server. Check your connection and try again.",
   unknown: "Something went wrong. Please try again.",
@@ -82,6 +81,7 @@ export const AGENT_CONSENT_ERROR_MESSAGES: Record<ConsentErrorCode, string> = {
   invalid_agent_profile:
     "The selected character isn't valid. Pick another character and try again.",
   invalid_scope: "One or more selected agent permissions aren't valid.",
+  invalid_app_scopes: "One or more selected page permissions aren't valid.",
   unavailable: "Authorization isn't available right now. Try again in a moment.",
   network: "Can't reach the server. Check your connection and try again.",
   unknown: "Something went wrong. Please try again.",

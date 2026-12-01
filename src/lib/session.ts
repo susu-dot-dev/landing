@@ -1,52 +1,45 @@
 import { apiUrl } from "./api";
 
 /**
- * Who the session cookie speaks for. The cookie is HttpOnly, so script can only ask the
- * server: GET /api/session answers 200 `{userId, role}` or 401.
- *
- * authsu's session answer carries no name. A user's name lives in their profile, which the
- * server exposes at GET /api/user/{id}; that route needs the `user:read` scope.
+ * Who the session cookie speaks for. The cookie is HttpOnly, so script asks authsu's OIDC
+ * UserInfo endpoint: GET /oauth/userinfo answers 200 `{sub, oid, name?, email?, email_verified?}`
+ * for any signed-in user, or 401 when signed out.
  */
 
-export type SessionInfo = { userId: string; role: string };
+export type SessionInfo = {
+  userId: string;
+  orgId: string;
+  name: string | null;
+  email: string | null;
+  emailVerified: boolean | null;
+};
 
-/** GET /api/session. Returns null when signed out or on any failure. Never throws. */
+/** GET /oauth/userinfo. Returns null when signed out or on any failure. Never throws. */
 export async function fetchSession(
   fetchFn: typeof fetch = (...args) => fetch(...args),
 ): Promise<SessionInfo | null> {
   try {
-    const response = await fetchFn(apiUrl("/api/session"), {
+    const response = await fetchFn(apiUrl("/oauth/userinfo"), {
       headers: { Accept: "application/json" },
       credentials: "include",
       cache: "no-store",
     });
     if (!response.ok) return null;
-    const body = (await response.json()) as { userId?: unknown; role?: unknown } | null;
-    if (typeof body?.userId !== "string") return null;
-    return { userId: body.userId, role: typeof body.role === "string" ? body.role : "member" };
-  } catch {
-    return null;
-  }
-}
-
-/**
- * GET /api/user/{id}, reading `profile.name`. Null when the server refuses (a member lacks
- * `user:read` today) or the profile has no name. Never throws.
- */
-export async function fetchUserName(
-  userId: string,
-  fetchFn: typeof fetch = (...args) => fetch(...args),
-): Promise<string | null> {
-  try {
-    const response = await fetchFn(apiUrl(`/api/user/${encodeURIComponent(userId)}`), {
-      headers: { Accept: "application/json" },
-      credentials: "include",
-      cache: "no-store",
-    });
-    if (!response.ok) return null;
-    const body = (await response.json()) as { profile?: { name?: unknown } } | null;
-    const name = body?.profile?.name;
-    return typeof name === "string" && name !== "" ? name : null;
+    const body = (await response.json()) as {
+      sub?: unknown;
+      oid?: unknown;
+      name?: unknown;
+      email?: unknown;
+      email_verified?: unknown;
+    } | null;
+    if (typeof body?.sub !== "string" || body.sub === "") return null;
+    return {
+      userId: body.sub,
+      orgId: typeof body.oid === "string" ? body.oid : "",
+      name: typeof body.name === "string" && body.name !== "" ? body.name : null,
+      email: typeof body.email === "string" && body.email !== "" ? body.email : null,
+      emailVerified: typeof body.email_verified === "boolean" ? body.email_verified : null,
+    };
   } catch {
     return null;
   }

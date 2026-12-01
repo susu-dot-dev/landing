@@ -7,7 +7,7 @@ import { apiUrl } from "./api";
  * allowCredentials list, the browser offers any discoverable passkey, and
  * finish verifies the assertion and sets the HttpOnly `__Host-session` cookie.
  * Script never sees that cookie. Whether we are signed in is a question for
- * the server (GET /api/session, see `fetchSession` in ./session).
+ * the server (GET /oauth/userinfo, see `fetchSession` in ./session).
  */
 
 /** What the UI branches on after a login or logout attempt. */

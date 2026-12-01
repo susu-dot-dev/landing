@@ -68,6 +68,7 @@ test("exports expected defaults, scopes, and error messages", () => {
     "sandbox:create",
     "org:update",
     "sandbox:revoke",
+    "directory:read",
     "member:read",
     "member:update",
   ];
@@ -99,6 +100,7 @@ test("exports expected defaults, scopes, and error messages", () => {
     "agent:read",
     "grant:read",
     "org:read",
+    "directory:read",
     "member:read",
   ]);
   expect(KEY_SCOPE_PRESETS[2]?.scopes).toEqual([DEFAULT_ADMIN_KEY_SCOPE]);

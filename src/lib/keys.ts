@@ -106,6 +106,11 @@ export const USER_KEY_SCOPES: readonly UserKeyScope[] = [
     description: "Tear down or revoke existing sandboxes.",
   },
   {
+    id: "directory:read",
+    label: "Look up people",
+    description: "Look up active people in your organization.",
+  },
+  {
     id: "member:read",
     label: "Read members",
     description: "View members in an organization.",
