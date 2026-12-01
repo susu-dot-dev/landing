@@ -54,6 +54,7 @@
   isolation: isolate;
   color: var(--ink-primary);
   background-color: var(--paper-bg);
+  color-scheme: light;
   font-family: var(--font-editorial);
 }
 
@@ -95,6 +96,7 @@
 }
 
 .landing-stage[data-palette="nocturne"] {
+  color-scheme: dark;
   --paper-bg: #17202b;
   --sky-top: #16202c;
   --sky-mid: #1e2b3b;

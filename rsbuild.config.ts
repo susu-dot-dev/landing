@@ -62,6 +62,7 @@ export default defineConfig({
       : {
           proxy: {
             "/api": { target: "http://localhost:8787", changeOrigin: true },
+            "/oauth/userinfo": { target: "http://localhost:8787", changeOrigin: true },
           },
         }),
   },

@@ -39,6 +39,7 @@ test("classifyConsentError maps status and code", () => {
   expect(classifyConsentError(400, "invalid_agent_name")).toBe("invalid_agent_name");
   expect(classifyConsentError(400, "invalid_agent_profile")).toBe("invalid_agent_profile");
   expect(classifyConsentError(400, "invalid_scope")).toBe("invalid_scope");
+  expect(classifyConsentError(400, "invalid_app_scopes")).toBe("invalid_app_scopes");
   expect(classifyConsentError(409, "other")).toBe("unknown");
   expect(classifyConsentError(400, undefined)).toBe("unknown");
 });
@@ -91,6 +92,7 @@ describe("submitConsent", () => {
             name: "Claude Code",
             profile: { sprite: "courier" },
             scopes: ["agent:read"],
+            appScopes: ["pages:read", "pages:write"],
           },
         },
         created.fetchFn,
@@ -107,6 +109,7 @@ describe("submitConsent", () => {
           name: "Claude Code",
           profile: { sprite: "courier" },
           scopes: ["agent:read"],
+          appScopes: ["pages:read", "pages:write"],
         },
       },
     });
@@ -157,6 +160,10 @@ describe("submitConsent", () => {
       code: "invalid_agent_name",
     });
     expect(await err(400, "invalid_scope")).toEqual({ ok: false, code: "invalid_scope" });
+    expect(await err(400, "invalid_app_scopes")).toEqual({
+      ok: false,
+      code: "invalid_app_scopes",
+    });
     expect(await err(500)).toEqual({ ok: false, code: "unavailable" });
   });
 

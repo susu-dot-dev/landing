@@ -3,11 +3,11 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import type { ApiKey, CreatedApiKey } from "@/lib/keys";
+import type { SessionInfo } from "@/lib/session";
 import { Profile } from "./Profile";
 
 const mocks = rs.hoisted(() => ({
   fetchSession: rs.fn(),
-  fetchUserName: rs.fn(),
   logout: rs.fn(),
   listKeys: rs.fn(),
   createKey: rs.fn(),
@@ -18,7 +18,6 @@ const mocks = rs.hoisted(() => ({
 
 rs.mock("@/lib/session", () => ({
   fetchSession: mocks.fetchSession,
-  fetchUserName: mocks.fetchUserName,
   logout: mocks.logout,
 }));
 
@@ -74,6 +73,14 @@ rs.mock("@/lib/login", () => ({
   login: mocks.login,
 }));
 
+const SESSION: SessionInfo = {
+  userId: "u-1",
+  orgId: "org-1",
+  name: "Ada",
+  email: "ada@example.com",
+  emailVerified: false,
+};
+
 function makeKey(overrides: Partial<ApiKey> = {}): ApiKey {
   return {
     id: "key-1",
@@ -96,7 +103,6 @@ function deferred<T>() {
 
 beforeEach(() => {
   mocks.fetchSession.mockReset();
-  mocks.fetchUserName.mockReset();
   mocks.logout.mockReset();
   mocks.listKeys.mockReset();
   mocks.createKey.mockReset();
@@ -106,7 +112,7 @@ beforeEach(() => {
 });
 
 test("draws the map immediately while loading, prompts passkey sign-in when unauthenticated, and loads profile after sign-in", async () => {
-  const sessionDeferred = deferred<{ userId: string; role: string } | null>();
+  const sessionDeferred = deferred<SessionInfo | null>();
   mocks.fetchSession.mockReturnValueOnce(sessionDeferred.promise);
   mocks.login.mockResolvedValue({ ok: false, code: "cancelled" });
 
@@ -134,8 +140,7 @@ test("draws the map immediately while loading, prompts passkey sign-in when unau
   await userEvent.click(screen.getByRole("button", { name: "Close registration dialog" }));
 
   mocks.login.mockResolvedValueOnce({ ok: true });
-  mocks.fetchSession.mockResolvedValueOnce({ userId: "u-1", role: "member" });
-  mocks.fetchUserName.mockResolvedValueOnce("Ada");
+  mocks.fetchSession.mockResolvedValueOnce(SESSION);
   mocks.listKeys.mockResolvedValueOnce({ ok: true, data: { keys: [makeKey()] } });
 
   await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
@@ -145,8 +150,7 @@ test("draws the map immediately while loading, prompts passkey sign-in when unau
 });
 
 test("handles unauthenticated response from listKeys by returning to sign-in", async () => {
-  mocks.fetchSession.mockResolvedValue({ userId: "u-1", role: "member" });
-  mocks.fetchUserName.mockResolvedValue("Ada");
+  mocks.fetchSession.mockResolvedValue(SESSION);
   mocks.listKeys.mockResolvedValue({ ok: false, code: "unauthenticated" });
   mocks.login.mockResolvedValue({ ok: false, code: "cancelled" });
 
@@ -160,8 +164,7 @@ test("handles unauthenticated response from listKeys by returning to sign-in", a
 });
 
 test("follows the pagination cursor so keys beyond the first page are loaded", async () => {
-  mocks.fetchSession.mockResolvedValue({ userId: "u-1", role: "member" });
-  mocks.fetchUserName.mockResolvedValue("Ada");
+  mocks.fetchSession.mockResolvedValue(SESSION);
   mocks.listKeys
     .mockResolvedValueOnce({
       ok: true,
@@ -185,8 +188,7 @@ test("follows the pagination cursor so keys beyond the first page are loaded", a
 });
 
 test("shows error overlay over the map and retries loading keys on transient failure", async () => {
-  mocks.fetchSession.mockResolvedValue({ userId: "u-1", role: "member" });
-  mocks.fetchUserName.mockResolvedValue("Ada");
+  mocks.fetchSession.mockResolvedValue(SESSION);
   mocks.listKeys.mockResolvedValueOnce({ ok: false, code: "network" });
 
   render(
@@ -204,8 +206,7 @@ test("shows error overlay over the map and retries loading keys on transient fai
 });
 
 test("creates, updates, and handles mid-session unauthenticated errors on ProfileMap", async () => {
-  mocks.fetchSession.mockResolvedValue({ userId: "u-1", role: "member" });
-  mocks.fetchUserName.mockResolvedValue("Ada");
+  mocks.fetchSession.mockResolvedValue(SESSION);
   mocks.listKeys.mockResolvedValue({
     ok: true,
     data: { keys: [makeKey({ id: "k1", name: "First Key" })] },
@@ -252,7 +253,7 @@ test("creates, updates, and handles mid-session unauthenticated errors on Profil
 });
 
 test("ignores async completion after unmount", async () => {
-  const sessionDeferred = deferred<{ userId: string; role: string } | null>();
+  const sessionDeferred = deferred<SessionInfo | null>();
   const keysDeferred = deferred<{ ok: true; data: { keys: ApiKey[] } }>();
   mocks.fetchSession.mockReturnValueOnce(sessionDeferred.promise);
 
@@ -264,8 +265,7 @@ test("ignores async completion after unmount", async () => {
   first.unmount();
   await act(async () => sessionDeferred.resolve(null));
 
-  mocks.fetchSession.mockResolvedValueOnce({ userId: "u-1", role: "member" });
-  mocks.fetchUserName.mockResolvedValueOnce("Ada");
+  mocks.fetchSession.mockResolvedValueOnce(SESSION);
   mocks.listKeys.mockReturnValueOnce(keysDeferred.promise);
 
   const second = render(
@@ -279,8 +279,7 @@ test("ignores async completion after unmount", async () => {
 });
 
 test("logging out from the account dropdown calls logout and shows signed-out screen", async () => {
-  mocks.fetchSession.mockResolvedValue({ userId: "u-1", role: "member" });
-  mocks.fetchUserName.mockResolvedValue("Ada");
+  mocks.fetchSession.mockResolvedValue(SESSION);
   mocks.listKeys.mockResolvedValue({ ok: true, data: { keys: [makeKey()] } });
   mocks.logout.mockResolvedValueOnce(true);
 
@@ -302,8 +301,7 @@ test("logging out from the account dropdown calls logout and shows signed-out sc
 
 test("ignores logout completion after unmount", async () => {
   const logoutDeferred = deferred<boolean>();
-  mocks.fetchSession.mockResolvedValue({ userId: "u-1", role: "member" });
-  mocks.fetchUserName.mockResolvedValue("Ada");
+  mocks.fetchSession.mockResolvedValue(SESSION);
   mocks.listKeys.mockResolvedValue({ ok: true, data: { keys: [] } });
   mocks.logout.mockReturnValueOnce(logoutDeferred.promise);
 
@@ -321,8 +319,7 @@ test("ignores logout completion after unmount", async () => {
 
 test("keeps the profile signed in and shows an alert when logout fails", async () => {
   const logoutDeferred = deferred<boolean>();
-  mocks.fetchSession.mockResolvedValue({ userId: "u-1", role: "member" });
-  mocks.fetchUserName.mockResolvedValue("Ada");
+  mocks.fetchSession.mockResolvedValue(SESSION);
   mocks.listKeys.mockResolvedValue({ ok: true, data: { keys: [makeKey()] } });
   mocks.logout.mockReturnValueOnce(logoutDeferred.promise);
 

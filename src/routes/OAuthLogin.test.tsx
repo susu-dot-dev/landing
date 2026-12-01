@@ -26,7 +26,7 @@ const mocks = rs.hoisted(() => ({
   fetchOAuthRequest: rs.fn(),
 }));
 
-rs.mock("@/lib/session", () => ({ fetchSession: mocks.fetchSession, fetchUserName: rs.fn() }));
+rs.mock("@/lib/session", () => ({ fetchSession: mocks.fetchSession }));
 rs.mock("@/lib/login", () => ({ login: rs.fn() }));
 rs.mock("@/lib/oauth", () => ({
   ...actualOAuth,
@@ -202,8 +202,8 @@ test("a 401 mid-flow returns to sign-in, then retries the same request", async (
 });
 
 test.each([
-  ["agent_limit_reached", /limit of 25 agents/],
-  ["agent_not_found", /locks you out of Pages/],
+  ["agent_limit_reached", /couldn't complete this sign-in/i],
+  ["agent_not_found", /couldn't complete this sign-in/i],
   ["consent_replayed", /already used/],
   ["invalid_request", /invalid or has expired/],
 ] as const)("%s is shown, not retried", async (code, text) => {

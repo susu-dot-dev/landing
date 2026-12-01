@@ -16,7 +16,6 @@ rs.mock("@/lib/register", () => ({
 
 rs.mock("@/lib/session", () => ({
   fetchSession: rs.fn(async () => null),
-  fetchUserName: rs.fn(async () => null),
   logout: rs.fn(async () => true),
 }));
 

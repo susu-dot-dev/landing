@@ -1,7 +1,60 @@
-/* OAuth consent screen: existing agent picker, scope selector, and sprite grid.
+/* OAuth consent screen: request summary, agent picker, unified permissions, and sprite strip.
    Inherits all palette custom properties from .landing-stage. */
 
-.consent-scope-chips {
+.consent-request-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--sheet-rule);
+  background: var(--sheet-input-bg);
+}
+
+.consent-request-hosts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.consent-host-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border: 1px solid var(--sheet-input-border);
+  background: var(--sheet-bg);
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--sheet-ink);
+}
+
+.consent-host-arrow {
+  color: var(--sheet-muted);
+  font-size: 12px;
+}
+
+.consent-resource-name {
+  font-weight: 600;
+  color: var(--sheet-ink);
+}
+
+.consent-request-asks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.consent-request-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--sheet-muted);
+}
+
+.consent-perm-pills {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -10,24 +63,45 @@
   gap: 5px;
 }
 
-.consent-scope-chips code {
-  display: inline-block;
-  padding: 1px 6px;
+.consent-perm-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
   border: 1px solid var(--sheet-rule);
   background: var(--sheet-bg);
-  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  font-size: 11px;
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--sheet-ink);
+}
+
+.consent-perm-pill-toggle {
+  background: transparent;
+  color: var(--sheet-muted);
+  border-style: dashed;
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    color 0.16s ease,
+    background-color 0.16s ease;
+}
+
+.consent-perm-pill-toggle:hover,
+.consent-perm-pill-toggle:focus-visible {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--sheet-bg);
   color: var(--sheet-ink);
 }
 
 .consent-section-toggle {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
 }
 
 .consent-toggle-btn {
-  padding: 8px 10px;
+  padding: 7px 10px;
   border: 1px solid var(--sheet-input-border);
   background: var(--sheet-input-bg);
   color: var(--sheet-muted);
@@ -45,13 +119,30 @@
   background: var(--sheet-bg);
   color: var(--sheet-ink);
   font-weight: 600;
+  box-shadow: 1.5px 1.5px 0 var(--sheet-shadow-offset);
+}
+
+.consent-preset-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--sheet-rule);
+  background: var(--sheet-input-bg);
+}
+
+.consent-preset-desc {
+  margin: 0;
+  font-size: 12px;
+  color: var(--sheet-muted);
+  line-height: 1.4;
 }
 
 .consent-agent-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 240px;
+  max-height: 260px;
   overflow-y: auto;
 }
 
@@ -65,11 +156,16 @@
   background: var(--sheet-input-bg);
   color: var(--sheet-ink);
   text-align: left;
-  cursor: pointer;
   transition:
     border-color 0.16s ease,
     background-color 0.16s ease,
     box-shadow 0.16s ease;
+}
+
+.consent-agent-sprite-link {
+  display: inline-flex;
+  cursor: pointer;
+  flex-shrink: 0;
 }
 
 .consent-agent-card[data-selected="true"] {
@@ -108,10 +204,20 @@
   font-weight: 600;
   color: var(--sheet-ink);
   overflow-wrap: anywhere;
+  cursor: pointer;
 }
 
 .consent-agent-empty-scopes {
   font-size: 11.5px;
+  color: var(--sheet-muted);
+}
+
+.consent-agent-missing {
+  margin-top: 2px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--sheet-rule);
+  font-size: 11.5px;
+  line-height: 1.38;
   color: var(--sheet-muted);
 }
 
@@ -171,7 +277,7 @@
   flex-direction: column;
   align-items: center;
   gap: 3px;
-  padding: 6px 4px;
+  padding: 5px 4px;
   border: 1.5px solid var(--sheet-input-border);
   background: var(--sheet-input-bg);
   color: var(--sheet-muted);
@@ -189,34 +295,56 @@
   background: var(--sheet-bg);
   color: var(--sheet-ink);
   font-weight: 600;
+  box-shadow: 1.5px 1.5px 0 var(--sheet-shadow-offset);
 }
 
 .consent-sprite-thumb {
-  width: 44px;
-  height: 44px;
-  padding: 3px;
+  width: 38px;
+  height: 38px;
+  padding: 2px;
   border-radius: 6px;
   background: color-mix(in srgb, var(--sheet-ink) 10%, transparent);
   object-fit: contain;
   filter: drop-shadow(0 0 6px color-mix(in srgb, var(--sheet-ink) 18%, transparent));
 }
 
+.consent-custom-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 300px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 10px;
+  border: 1px solid var(--sheet-rule);
+  background: var(--sheet-input-bg);
+}
+
+.consent-perm-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.consent-perm-group-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--sheet-muted);
+}
+
 .consent-scope-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  max-height: 170px;
-  overflow-y: auto;
-  padding: 8px;
-  border: 1px solid var(--sheet-rule);
-  background: var(--sheet-input-bg);
+  gap: 4px;
 }
 
 .consent-scope-option {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 4px;
+  padding: 4px 2px;
   cursor: pointer;
 }
 
@@ -238,15 +366,42 @@
   color: var(--sheet-ink);
 }
 
-.consent-scope-id {
-  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  font-size: 11px;
-  color: var(--sheet-muted);
-}
-
 .consent-scope-desc {
   font-size: 11.5px;
   color: var(--sheet-muted);
+}
+
+.consent-advanced {
+  border-top: 1px dashed var(--sheet-rule);
+  padding-top: 8px;
+}
+
+.consent-advanced-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--sheet-muted);
+  user-select: none;
+}
+
+.consent-advanced-summary:hover {
+  color: var(--sheet-ink);
+}
+
+.consent-advanced-count {
+  padding: 1px 6px;
+  border: 1px solid var(--sheet-rule);
+  background: var(--sheet-bg);
+  font-size: 10.5px;
+  color: var(--sheet-ink);
+}
+
+.consent-advanced-list {
+  margin-top: 6px;
 }
 
 .consent-actions {

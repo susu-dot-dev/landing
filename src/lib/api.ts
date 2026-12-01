@@ -8,5 +8,5 @@ declare const __API_BASE_URL__: string;
 
 const base = __API_BASE_URL__.replace(/\/+$/, "");
 
-/** Resolves an API path such as "/api/session" against the configured API origin. */
+/** Resolves an API path such as "/oauth/userinfo" or "/api/key" against the configured API origin. */
 export const apiUrl = (path: string): string => `${base}${path}`;

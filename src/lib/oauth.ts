@@ -27,6 +27,7 @@ export type ConsentAgentChoice =
         name: string;
         profile: { sprite: SootVariant };
         scopes: string[];
+        appScopes: string[];
       };
     };
 
@@ -48,8 +49,10 @@ export type ConsentErrorCode =
   | "invalid_agent_name"
   /** 400 invalid_agent_profile: the new agent profile (sprite) was rejected by authsu. */
   | "invalid_agent_profile"
-  /** 400 invalid_scope: one or more selected agent scopes were rejected by authsu. */
+  /** 400 invalid_scope: one or more selected authsu scopes were rejected by authsu. */
   | "invalid_scope"
+  /** 400 invalid_app_scopes: one or more selected app scopes were rejected by authsu. */
+  | "invalid_app_scopes"
   /** 5xx: retry later. */
   | "unavailable"
   /** Network failure or an unreadable response. */
@@ -70,6 +73,7 @@ export function classifyConsentError(status: number, code: string | undefined): 
   if (status === 400 && code === "invalid_agent_name") return "invalid_agent_name";
   if (status === 400 && code === "invalid_agent_profile") return "invalid_agent_profile";
   if (status === 400 && code === "invalid_scope") return "invalid_scope";
+  if (status === 400 && code === "invalid_app_scopes") return "invalid_app_scopes";
   return "unknown";
 }
 

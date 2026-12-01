@@ -8,7 +8,7 @@ import {
   type KeyErrorCode,
   listKeys,
 } from "@/lib/keys";
-import { fetchSession, fetchUserName, logout } from "@/lib/session";
+import { fetchSession, logout } from "@/lib/session";
 
 // Guard against a server that never stops returning a pagination cursor.
 const MAX_KEY_PAGES = 50;
@@ -60,10 +60,7 @@ export function Profile() {
       return;
     }
 
-    const [resolvedName, keysResult] = await Promise.all([
-      fetchUserName(session.userId),
-      listAllKeys(),
-    ]);
+    const keysResult = await listAllKeys();
     if (!mountedRef.current) return;
 
     if (!keysResult.ok) {
@@ -78,7 +75,7 @@ export function Profile() {
       return;
     }
 
-    setUserName(resolvedName);
+    setUserName(session.name);
     setKeys(keysResult.keys);
     setStatus("ready");
   }, []);
