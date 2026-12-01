@@ -103,18 +103,201 @@
 .profile-toolbar {
   pointer-events: auto;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 14px;
+  flex-direction: column;
+  width: min(820px, 100%);
   max-width: 100%;
-  padding: 8px 12px;
   background-color: var(--sheet-bg);
   color: var(--sheet-ink);
   border: 2px solid var(--sheet-border);
   box-shadow:
     0 12px 30px rgba(0, 0, 0, 0.14),
     4px 4px 0 var(--sheet-shadow-offset);
+}
+
+.profile-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 7px 12px;
+}
+
+.profile-global-search {
+  flex: 1 1 240px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border: 1.5px solid var(--sheet-rule);
+  background: var(--sheet-input-bg);
+  transition:
+    border-color 0.16s ease,
+    background-color 0.16s ease;
+}
+
+.profile-global-search:focus-within {
+  border-color: var(--accent);
+  background: var(--sheet-bg);
+}
+
+.profile-action-menu-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.profile-new-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border: 1.5px solid var(--sheet-border);
+  background: var(--sheet-input-bg);
+  color: var(--sheet-ink);
+  box-shadow: 2px 2px 0 var(--sheet-shadow-offset);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    border-color 0.16s ease,
+    background-color 0.16s ease,
+    color 0.16s ease,
+    transform 0.16s ease;
+}
+
+.profile-new-btn:hover,
+.profile-new-btn[aria-expanded="true"] {
+  border-color: var(--accent);
+  background: var(--sheet-bg);
+  color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.profile-new-menu {
+  right: 0;
+  min-width: 164px;
+}
+
+/* Cartographic Map Legend (bottom-left on desktop, compact bottom strip on narrow viewports) */
+.profile-legend-card {
+  position: fixed;
+  left: 20px;
+  bottom: 20px;
+  z-index: 8;
+  width: 224px;
+  padding: 10px 11px 11px;
+  background-color: var(--sheet-bg);
+  color: var(--sheet-ink);
+  border: 2px solid var(--sheet-border);
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.15),
+    4px 4px 0 var(--sheet-shadow-offset);
+  pointer-events: auto;
+}
+
+.profile-legend-heading {
+  margin: 0 0 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--sheet-rule);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--sheet-muted);
+}
+
+.profile-legend-list {
+  margin: 0;
+  padding: 0;
+  border: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.profile-legend-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.profile-legend-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1.5px solid var(--sheet-rule);
+  background: var(--sheet-input-bg);
+  color: var(--sheet-muted);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    color 0.16s ease,
+    background-color 0.16s ease;
+}
+
+.profile-legend-toggle:hover {
+  border-color: var(--sheet-border);
+  color: var(--sheet-ink);
+}
+
+.profile-legend-toggle[aria-pressed="true"] {
+  border-color: var(--sheet-border);
+  background: var(--sheet-bg);
+  color: var(--sheet-ink);
+  font-weight: 600;
+  box-shadow: 2px 2px 0 var(--sheet-shadow-offset);
+}
+
+.profile-legend-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.profile-legend-subtoggle {
+  margin-left: 14px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 8px;
+  border: 1px dashed var(--sheet-rule);
+  background: transparent;
+  color: var(--sheet-muted);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.profile-legend-subtoggle:hover,
+.profile-legend-subtoggle[aria-pressed="true"] {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--sheet-input-bg);
+  color: var(--sheet-ink);
+}
+
+.profile-legend-org-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-editorial);
+  font-size: 0.92rem;
+  font-style: italic;
+  font-weight: 600;
 }
 
 .profile-toolbar-left,
@@ -298,18 +481,6 @@
   color: var(--accent);
 }
 
-.profile-legend-inline {
-  margin: 0;
-  padding: 0 10px;
-  border: none;
-  border-left: 1px solid var(--sheet-rule);
-  border-right: 1px solid var(--sheet-rule);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
 .profile-layer-btn {
   display: inline-flex;
   align-items: center;
@@ -353,7 +524,8 @@
   background: transparent;
 }
 
-.profile-layer-btn[aria-pressed="true"] .profile-swatch-key {
+.profile-layer-btn[aria-pressed="true"] .profile-swatch-key,
+.profile-legend-toggle[aria-pressed="true"] .profile-swatch-key {
   border-color: var(--sheet-valid);
   background: var(--sheet-valid);
 }
@@ -368,7 +540,8 @@
   border: 1.5px solid var(--sheet-muted);
 }
 
-.profile-layer-btn[aria-pressed="true"] .profile-swatch-agent {
+.profile-layer-btn[aria-pressed="true"] .profile-swatch-agent,
+.profile-legend-toggle[aria-pressed="true"] .profile-swatch-agent {
   border-color: var(--accent);
   background: var(--accent);
 }
@@ -377,7 +550,8 @@
   border: 1.5px solid var(--sheet-muted);
 }
 
-.profile-layer-btn[aria-pressed="true"] .profile-swatch-org {
+.profile-layer-btn[aria-pressed="true"] .profile-swatch-org,
+.profile-legend-toggle[aria-pressed="true"] .profile-swatch-org {
   border-color: var(--accent);
   background: var(--accent);
 }
@@ -387,40 +561,6 @@
   font-size: 11px;
   padding: 0 4px;
   border: 1px solid var(--sheet-rule);
-}
-
-.profile-toolbar-actions {
-  display: inline-flex;
-  align-items: center;
-}
-
-.profile-create-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 15px;
-  border: 1.5px solid var(--sheet-border);
-  background: var(--sheet-ink);
-  color: var(--sheet-bg);
-  box-shadow: 2px 2px 0 var(--sheet-shadow-offset);
-  font-family: var(--font-editorial);
-  font-size: 1.05rem;
-  font-style: italic;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  cursor: pointer;
-  transition:
-    background-color 0.2s ease,
-    border-color 0.2s ease,
-    color 0.2s ease,
-    transform 0.2s ease;
-}
-
-.profile-create-btn:hover {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff9f2;
-  transform: translateY(-1px);
 }
 
 /* Subtle loading pill shown below the top bar only if auth/data outlasts the map draw-in */
@@ -498,6 +638,27 @@
   box-shadow: 4px 5px 0 var(--sheet-shadow-offset);
   transform: translate(-50%, -56%) scale(1.03);
   z-index: 14;
+}
+
+.profile-pin[data-search="dimmed"] {
+  opacity: 0.24;
+  filter: saturate(0.25);
+  z-index: 4;
+}
+
+.profile-pin[data-search="dimmed"]:hover {
+  opacity: 0.85;
+  filter: none;
+  z-index: 12;
+}
+
+.profile-pin[data-search="match"] {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 4px var(--accent-glow),
+    4px 5px 0 var(--sheet-shadow-offset);
+  transform: translate(-50%, -56%) scale(1.06);
+  z-index: 15;
 }
 
 /* Transparent clickable region over the illustrated Susu Harbor city with a soft lantern glow */
@@ -658,11 +819,11 @@
 /* Anchored inspector dock */
 .profile-inspector-dock {
   position: fixed;
-  top: 86px;
+  top: 84px;
   right: 20px;
   z-index: 9;
-  width: min(344px, calc(100vw - 40px));
-  max-height: calc(100dvh - 110px);
+  width: min(352px, calc(100vw - 40px));
+  max-height: calc(100dvh - 108px);
   overflow-y: auto;
   pointer-events: auto;
 }
@@ -1089,6 +1250,369 @@
   color: var(--sheet-muted);
 }
 
+/* ============================================================================
+   Global Search & Milling Organization Soot Inhabitants
+   ============================================================================ */
+
+.profile-pin-org-banner {
+  left: 50%;
+  top: 21%;
+  min-width: 196px;
+  padding: 7px 14px;
+  border-width: 2px;
+  text-align: left;
+  box-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.14),
+    4px 4px 0 var(--sheet-shadow-offset);
+}
+
+.profile-pin-sandbox {
+  min-width: 152px;
+  max-width: 210px;
+  padding: 7px 11px;
+}
+
+.profile-pin-sandbox[data-status="expired"] {
+  border-style: dashed;
+  opacity: 0.84;
+}
+
+.profile-lantern-icon {
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  border: 2px solid var(--sheet-muted);
+  background: transparent;
+  flex-shrink: 0;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.profile-lantern-icon[data-active="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent-glow);
+}
+
+.profile-lantern-input {
+  flex: 1 1 0;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--sheet-ink);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  outline: none;
+}
+
+.profile-global-search .profile-lantern-input:focus,
+.profile-global-search .profile-lantern-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.profile-lantern-input::-webkit-search-cancel-button,
+.profile-lantern-input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.profile-lantern-input::placeholder {
+  color: var(--sheet-muted);
+}
+
+.profile-lantern-status {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--sheet-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.profile-lantern-clear {
+  border: 1px solid var(--sheet-rule);
+  background: var(--sheet-bg);
+  color: var(--sheet-muted);
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.profile-lantern-clear:hover {
+  border-color: var(--sheet-border);
+  color: var(--sheet-ink);
+}
+
+/* Milling Organization Soot Inhabitants */
+@keyframes profile-soot-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes profile-soot-beacon {
+  0% {
+    transform: translate(-50%, -50%) scale(0.75);
+    opacity: 0.85;
+  }
+  70% {
+    transform: translate(-50%, -50%) scale(1.65);
+    opacity: 0.12;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.85);
+    opacity: 0;
+  }
+}
+
+.profile-org-soot {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 2px 4px;
+  border: none;
+  background: transparent;
+  color: var(--sheet-ink);
+  z-index: 6;
+  transition:
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.26s ease,
+    filter 0.26s ease;
+}
+
+.profile-org-soot:hover {
+  transform: translate(-50%, -56%) scale(1.09);
+  z-index: 15;
+}
+
+.profile-org-soot[data-selected="true"] {
+  transform: translate(-50%, -56%) scale(1.12);
+  z-index: 16;
+}
+
+.profile-org-soot[data-status="revoked"] {
+  opacity: 0.58;
+  filter: grayscale(0.72);
+}
+
+.profile-org-soot[data-status="revoked"]:hover {
+  opacity: 0.92;
+  filter: grayscale(0.25);
+}
+
+.profile-org-soot[data-search="dimmed"] {
+  opacity: 0.22;
+  filter: saturate(0.2) blur(0.4px);
+  z-index: 5;
+}
+
+.profile-org-soot[data-search="dimmed"]:hover {
+  opacity: 0.78;
+  filter: none;
+  z-index: 15;
+}
+
+.profile-org-soot[data-search="match"] {
+  transform: translate(-50%, -58%) scale(1.16);
+  z-index: 17;
+}
+
+.profile-org-soot-beacon {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  width: 66px;
+  height: 66px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, var(--accent-glow) 0%, transparent 70%);
+  border: 2px solid var(--accent);
+  transform: translate(-50%, -50%) scale(0.7);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.profile-org-soot[data-search="match"] .profile-org-soot-beacon,
+.profile-org-soot[data-selected="true"] .profile-org-soot-beacon {
+  opacity: 1;
+  animation: profile-soot-beacon 1.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.profile-org-soot-admin-ring {
+  position: absolute;
+  left: 50%;
+  bottom: 20px;
+  width: 44px;
+  height: 15px;
+  border-radius: 9999px;
+  border: 1.5px dashed var(--accent);
+  transform: translateX(-50%);
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.profile-org-soot-shadow {
+  position: absolute;
+  left: 50%;
+  bottom: 22px;
+  width: 30px;
+  height: 8px;
+  border-radius: 9999px;
+  background: rgba(16, 14, 12, 0.26);
+  filter: blur(2px);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.profile-org-soot-img {
+  position: relative;
+  height: auto;
+  display: block;
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.24));
+  animation: profile-soot-bob 3.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.profile-org-soot-ribbon {
+  position: relative;
+  margin-top: 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border: 1px solid var(--sheet-border);
+  background-color: var(--sheet-bg);
+  color: var(--sheet-ink);
+  box-shadow: 2px 2px 0 var(--sheet-shadow-offset);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease;
+}
+
+.profile-org-soot[data-status="revoked"] .profile-org-soot-ribbon {
+  border-style: dashed;
+}
+
+.profile-org-soot:hover .profile-org-soot-ribbon,
+.profile-org-soot[data-selected="true"] .profile-org-soot-ribbon {
+  border-color: var(--accent);
+}
+
+.profile-org-soot[data-search="match"] .profile-org-soot-ribbon {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: #fff9f2;
+}
+
+.profile-org-soot-seal {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+
+.profile-org-soot[data-search="match"] .profile-org-soot-seal {
+  background: #fff9f2;
+}
+
+.profile-org-soot-label {
+  font-family: var(--font-editorial);
+  font-size: 12.5px;
+  font-style: italic;
+  font-weight: 600;
+}
+
+.profile-org-soot-you {
+  font-family: var(--font-ui);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0 4px;
+  border: 1px solid var(--sheet-rule);
+  color: var(--sheet-muted);
+}
+
+.profile-org-soot[data-search="match"] .profile-org-soot-you {
+  border-color: rgba(255, 249, 242, 0.55);
+  color: #fff9f2;
+}
+
+.org-inspector-hero {
+  padding-top: 12px;
+}
+
+.profile-member-badges {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.profile-role-pill {
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 500;
+  border: 1px solid var(--sheet-rule);
+  color: var(--sheet-muted);
+}
+
+.profile-role-pill[data-admin="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+@media (max-width: 780px) {
+  .profile-legend-card {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    width: auto;
+    padding: 8px 10px;
+  }
+
+  .profile-legend-heading {
+    margin-bottom: 6px;
+    padding-bottom: 4px;
+  }
+
+  .profile-legend-list {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .profile-legend-item {
+    flex: 1 1 auto;
+  }
+
+  .profile-legend-subtoggle {
+    margin-left: 0;
+  }
+}
+
 @media (max-width: 780px) {
   .profile-toolbar-wrap {
     top: 12px;
@@ -1099,14 +1623,6 @@
   .profile-toolbar {
     width: 100%;
     padding: 8px 10px;
-  }
-
-  .profile-legend-inline {
-    padding: 6px 0 0;
-    border-left: none;
-    border-right: none;
-    border-top: 1px solid var(--sheet-rule);
-    width: 100%;
   }
 
   .profile-inspector-dock {
@@ -1122,7 +1638,9 @@
 @media (prefers-reduced-motion: reduce) {
   .profile-ui-reveal,
   .profile-loading-pill,
-  .profile-overlay-sheet {
+  .profile-overlay-sheet,
+  .profile-org-soot-img,
+  .profile-org-soot-beacon {
     animation: none;
   }
 }
@@ -1133,14 +1651,16 @@
   .profile-pin,
   .profile-inspector,
   .profile-empty-cta,
-  .profile-overlay-sheet {
+  .profile-overlay-sheet,
+  .profile-legend-card,
+  .profile-org-soot-ribbon {
     background-color: Canvas;
     color: CanvasText;
     border: 2px solid CanvasText;
     box-shadow: none;
   }
 
-  .profile-create-btn {
+  .profile-new-btn {
     background-color: Highlight;
     color: HighlightText;
     border: 2px solid Highlight;

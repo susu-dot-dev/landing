@@ -117,6 +117,149 @@ const DEMO_AGENTS = [
   },
 ];
 
+const NOW_SECONDS = Math.floor(Date.now() / 1000);
+const DAY_SECONDS = 86400;
+
+interface MockOrg {
+  id: string;
+  kind: "standard" | "sandbox";
+  name: string;
+  createdBy: string;
+  createdAt: number;
+  expiresAt?: number;
+  status: "active" | "expired" | "deleted";
+}
+
+interface MockMember {
+  id: string;
+  orgId: string;
+  name?: string;
+  admin: boolean;
+  status: "active" | "revoked";
+  createdAt: number;
+  revokedAt?: number;
+}
+
+function createInitialOrgs(): MockOrg[] {
+  return [
+    {
+      id: "org_demo",
+      kind: "standard",
+      name: "Acme Studio",
+      createdBy: "user_demo",
+      createdAt: NOW_SECONDS - 180 * DAY_SECONDS,
+      status: "active",
+    },
+    {
+      id: "org_sbx_1",
+      kind: "sandbox",
+      name: "Staging",
+      createdBy: "user_demo",
+      createdAt: NOW_SECONDS - 5 * DAY_SECONDS,
+      expiresAt: NOW_SECONDS + 25 * DAY_SECONDS,
+      status: "active",
+    },
+    {
+      id: "org_sbx_2",
+      kind: "sandbox",
+      name: "Docs Preview",
+      createdBy: "user_demo",
+      createdAt: NOW_SECONDS - 18 * DAY_SECONDS,
+      expiresAt: NOW_SECONDS + 12 * DAY_SECONDS,
+      status: "active",
+    },
+  ];
+}
+
+function createInitialMembers(): MockMember[] {
+  return [
+    {
+      id: "user_demo",
+      orgId: "org_demo",
+      name: "Demo User",
+      admin: true,
+      status: "active",
+      createdAt: NOW_SECONDS - 180 * DAY_SECONDS,
+    },
+    {
+      id: "user_hana",
+      orgId: "org_demo",
+      name: "Hana Takahashi",
+      admin: true,
+      status: "active",
+      createdAt: NOW_SECONDS - 165 * DAY_SECONDS,
+    },
+    {
+      id: "user_mira",
+      orgId: "org_demo",
+      name: "Mira Solis",
+      admin: false,
+      status: "active",
+      createdAt: NOW_SECONDS - 140 * DAY_SECONDS,
+    },
+    {
+      id: "user_kofi",
+      orgId: "org_demo",
+      name: "Kofi Mensah",
+      admin: false,
+      status: "active",
+      createdAt: NOW_SECONDS - 115 * DAY_SECONDS,
+    },
+    {
+      id: "user_soren",
+      orgId: "org_demo",
+      name: "Soren Lindqvist",
+      admin: false,
+      status: "active",
+      createdAt: NOW_SECONDS - 92 * DAY_SECONDS,
+    },
+    {
+      id: "user_priya",
+      orgId: "org_demo",
+      name: "Priya Nair",
+      admin: false,
+      status: "active",
+      createdAt: NOW_SECONDS - 74 * DAY_SECONDS,
+    },
+    {
+      id: "user_tomas",
+      orgId: "org_demo",
+      name: "Tomas Vega",
+      admin: false,
+      status: "active",
+      createdAt: NOW_SECONDS - 51 * DAY_SECONDS,
+    },
+    {
+      id: "user_lin",
+      orgId: "org_demo",
+      name: "Lin Wei",
+      admin: false,
+      status: "active",
+      createdAt: NOW_SECONDS - 33 * DAY_SECONDS,
+    },
+    {
+      id: "user_amara",
+      orgId: "org_demo",
+      name: "Amara Okafor",
+      admin: false,
+      status: "active",
+      createdAt: NOW_SECONDS - 19 * DAY_SECONDS,
+    },
+    {
+      id: "user_jules",
+      orgId: "org_demo",
+      name: "Jules Moreau",
+      admin: false,
+      status: "revoked",
+      createdAt: NOW_SECONDS - 150 * DAY_SECONDS,
+      revokedAt: NOW_SECONDS - 22 * DAY_SECONDS,
+    },
+  ];
+}
+
+let mockOrgs: MockOrg[] = createInitialOrgs();
+let mockMembers: MockMember[] = createInitialMembers();
+
 const DEMO_KEYS = [
   {
     id: "key_demo_1",
@@ -250,6 +393,208 @@ export function mockApiMiddleware(
       });
     });
     return;
+  }
+
+  if (path === "/api/org" && method === "GET") {
+    if (scenario === "signed-out") {
+      sendJson(res, 401, { error: { code: "unauthenticated" } });
+    } else if (scenario === "empty") {
+      sendJson(res, 200, { orgs: [mockOrgs[0]] });
+    } else {
+      sendJson(res, 200, { orgs: mockOrgs.filter((org) => org.status !== "deleted") });
+    }
+    return;
+  }
+
+  if (path === "/api/org" && method === "POST") {
+    if (scenario === "signed-out") {
+      sendJson(res, 401, { error: { code: "unauthenticated" } });
+      return;
+    }
+    void readJsonBody(req).then((body) => {
+      const name = typeof body.name === "string" ? body.name.trim() : "";
+      if (name.length === 0 || name.length > 256) {
+        sendJson(res, 400, { error: { code: "invalid_org_name" } });
+        return;
+      }
+      const now = Math.floor(Date.now() / 1000);
+      const created: MockOrg = {
+        id: `org_sbx_${now}`,
+        kind: "sandbox",
+        name,
+        createdBy: "user_demo",
+        createdAt: now,
+        expiresAt: now + 30 * DAY_SECONDS,
+        status: "active",
+      };
+      mockOrgs = [created, ...mockOrgs];
+      sendJson(res, 201, created);
+    });
+    return;
+  }
+
+  const orgDirectoryMatch = /^\/api\/org\/([^/]+)\/directory$/.exec(path);
+  if (orgDirectoryMatch && method === "POST") {
+    if (scenario === "signed-out") {
+      sendJson(res, 401, { error: { code: "unauthenticated" } });
+      return;
+    }
+    const orgId = decodeURIComponent(orgDirectoryMatch[1] ?? "");
+    void readJsonBody(req).then((body) => {
+      const query = typeof body.query === "string" ? body.query : "";
+      const memberId = typeof body.memberId === "string" ? body.memberId : "";
+      if (query === "" && memberId !== "") {
+        const match = mockMembers.find(
+          (m) =>
+            m.orgId === orgId &&
+            m.id === memberId &&
+            m.id !== "user_demo" &&
+            m.status === "active" &&
+            typeof m.name === "string" &&
+            m.name.length > 0,
+        );
+        sendJson(res, 200, {
+          members: match?.name ? [{ id: match.id, name: match.name }] : [],
+        });
+        return;
+      }
+      if (memberId !== "" || [...query].length < 2) {
+        sendJson(res, 400, { error: { code: "invalid_directory_lookup" } });
+        return;
+      }
+      const needle = query.toLowerCase();
+      const matches = mockMembers
+        .filter(
+          (m) =>
+            m.orgId === orgId &&
+            m.id !== "user_demo" &&
+            m.status === "active" &&
+            typeof m.name === "string" &&
+            m.name.toLowerCase().includes(needle),
+        )
+        .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""))
+        .slice(0, 10)
+        .map((m) => ({ id: m.id, name: m.name ?? "" }));
+      sendJson(res, 200, { members: matches });
+    });
+    return;
+  }
+
+  const orgMemberMatch = /^\/api\/org\/([^/]+)\/member$/.exec(path);
+  if (orgMemberMatch && method === "GET") {
+    if (scenario === "signed-out") {
+      sendJson(res, 401, { error: { code: "unauthenticated" } });
+      return;
+    }
+    const orgId = decodeURIComponent(orgMemberMatch[1] ?? "");
+    const org = mockOrgs.find((item) => item.id === orgId && item.status !== "deleted");
+    if (!org) {
+      sendJson(res, 404, { error: { code: "org_not_found" } });
+      return;
+    }
+    if (org.kind !== "standard") {
+      sendJson(res, 409, { error: { code: "org_not_standard" } });
+      return;
+    }
+    const members =
+      scenario === "empty"
+        ? mockMembers.filter((m) => m.id === "user_demo")
+        : mockMembers.filter((m) => m.orgId === orgId);
+    sendJson(res, 200, { members });
+    return;
+  }
+
+  const orgItemMatch = /^\/api\/org\/([^/]+)$/.exec(path);
+  if (orgItemMatch) {
+    if (scenario === "signed-out") {
+      sendJson(res, 401, { error: { code: "unauthenticated" } });
+      return;
+    }
+    const orgId = decodeURIComponent(orgItemMatch[1] ?? "");
+    const existing = mockOrgs.find((item) => item.id === orgId && item.status !== "deleted");
+    if (!existing) {
+      sendJson(res, 404, { error: { code: "org_not_found" } });
+      return;
+    }
+    if (method === "GET") {
+      sendJson(res, 200, existing);
+      return;
+    }
+    if (method === "PATCH") {
+      void readJsonBody(req).then((body) => {
+        const name = typeof body.name === "string" ? body.name.trim() : "";
+        if (name.length === 0 || name.length > 256) {
+          sendJson(res, 400, { error: { code: "invalid_org_name" } });
+          return;
+        }
+        const updated: MockOrg = { ...existing, name };
+        mockOrgs = mockOrgs.map((item) => (item.id === orgId ? updated : item));
+        sendJson(res, 200, updated);
+      });
+      return;
+    }
+    if (method === "DELETE") {
+      if (existing.kind !== "sandbox") {
+        sendJson(res, 409, { error: { code: "org_not_sandbox" } });
+        return;
+      }
+      const deleted: MockOrg = { ...existing, status: "deleted" };
+      mockOrgs = mockOrgs.map((item) => (item.id === orgId ? deleted : item));
+      sendJson(res, 200, deleted);
+      return;
+    }
+  }
+
+  const memberItemMatch = /^\/api\/member\/([^/]+)$/.exec(path);
+  if (memberItemMatch) {
+    if (scenario === "signed-out") {
+      sendJson(res, 401, { error: { code: "unauthenticated" } });
+      return;
+    }
+    const memberId = decodeURIComponent(memberItemMatch[1] ?? "");
+    const existing = mockMembers.find((item) => item.id === memberId);
+    if (!existing) {
+      sendJson(res, 404, { error: { code: "member_not_found" } });
+      return;
+    }
+    if (method === "PATCH") {
+      void readJsonBody(req).then((body) => {
+        if (typeof body.admin !== "boolean") {
+          sendJson(res, 400, { error: { code: "invalid_org_admin" } });
+          return;
+        }
+        if (existing.status === "revoked" && body.admin) {
+          sendJson(res, 409, { error: { code: "member_revoked" } });
+          return;
+        }
+        const activeAdmins = mockMembers.filter(
+          (m) => m.orgId === existing.orgId && m.status === "active" && m.admin,
+        );
+        if (!body.admin && existing.admin && activeAdmins.length <= 1) {
+          sendJson(res, 409, { error: { code: "org_last_admin" } });
+          return;
+        }
+        const updated: MockMember = { ...existing, admin: body.admin };
+        mockMembers = mockMembers.map((item) => (item.id === memberId ? updated : item));
+        sendJson(res, 200, updated);
+      });
+      return;
+    }
+    if (method === "DELETE") {
+      if (memberId === "user_demo") {
+        sendJson(res, 403, { error: { code: "self_revoke_refused" } });
+        return;
+      }
+      const updated: MockMember = {
+        ...existing,
+        admin: false,
+        status: "revoked",
+        revokedAt: Math.floor(Date.now() / 1000),
+      };
+      mockMembers = mockMembers.map((item) => (item.id === memberId ? updated : item));
+      sendJson(res, 200, updated);
+      return;
+    }
   }
 
   if (path === "/api/pre-register" && method === "POST") {

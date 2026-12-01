@@ -3,6 +3,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import type { ApiKey, CreatedApiKey } from "@/lib/keys";
+import type { Org, OrgMember } from "@/lib/orgs";
 import type { SessionInfo } from "@/lib/session";
 import { Profile } from "./Profile";
 
@@ -13,7 +14,31 @@ const mocks = rs.hoisted(() => ({
   createKey: rs.fn(),
   renameKey: rs.fn(),
   revokeKey: rs.fn(),
+  listOrgs: rs.fn(),
+  listMembers: rs.fn(),
+  searchDirectory: rs.fn(),
+  createSandbox: rs.fn(),
+  renameOrg: rs.fn(),
+  deleteSandbox: rs.fn(),
+  setMemberAdmin: rs.fn(),
+  revokeMember: rs.fn(),
   login: rs.fn(),
+}));
+
+rs.mock("@/lib/orgs", () => ({
+  ORG_ERROR_MESSAGES: {
+    unauthenticated: "Your session ended.",
+    unknown: "Something went wrong.",
+  },
+  isValidOrgName: (name: string) => name.trim().length > 0 && name.trim().length <= 256,
+  listOrgs: mocks.listOrgs,
+  listMembers: mocks.listMembers,
+  searchDirectory: mocks.searchDirectory,
+  createSandbox: mocks.createSandbox,
+  renameOrg: mocks.renameOrg,
+  deleteSandbox: mocks.deleteSandbox,
+  setMemberAdmin: mocks.setMemberAdmin,
+  revokeMember: mocks.revokeMember,
 }));
 
 rs.mock("@/lib/session", () => ({
@@ -108,7 +133,17 @@ beforeEach(() => {
   mocks.createKey.mockReset();
   mocks.renameKey.mockReset();
   mocks.revokeKey.mockReset();
+  mocks.listOrgs.mockReset();
+  mocks.listMembers.mockReset();
+  mocks.searchDirectory.mockReset();
+  mocks.createSandbox.mockReset();
+  mocks.renameOrg.mockReset();
+  mocks.deleteSandbox.mockReset();
+  mocks.setMemberAdmin.mockReset();
+  mocks.revokeMember.mockReset();
   mocks.login.mockReset();
+  mocks.listOrgs.mockResolvedValue({ ok: true, data: { orgs: [] } });
+  mocks.listMembers.mockResolvedValue({ ok: true, data: { members: [] } });
 });
 
 test("draws the map immediately while loading, prompts passkey sign-in when unauthenticated, and loads profile after sign-in", async () => {
@@ -343,4 +378,140 @@ test("keeps the profile signed in and shows an alert when logout fails", async (
   );
   expect(screen.getByRole("button", { name: "Ada" })).toBeInTheDocument();
   expect(screen.queryByRole("heading", { level: 1, name: "Sign in to susu.dev" })).toBeNull();
+});
+
+test("loads paginated orgs and members, zooms into org space, and updates orgs, sandboxes, and members", async () => {
+  const org: Org = {
+    id: "org-1",
+    kind: "standard",
+    name: "Acme Studio",
+    createdBy: "u-1",
+    createdAt: 1700000000,
+    status: "active",
+  };
+  const sandbox: Org = {
+    id: "sbx-1",
+    kind: "sandbox",
+    name: "Staging",
+    createdBy: "u-1",
+    createdAt: 1700000000,
+    expiresAt: Math.floor(Date.now() / 1000) + 86400 * 10,
+    status: "active",
+  };
+  const me: OrgMember = {
+    id: "u-1",
+    orgId: "org-1",
+    name: "Ada",
+    admin: true,
+    status: "active",
+    createdAt: 1700000000,
+  };
+  const colleague: OrgMember = {
+    id: "u-2",
+    orgId: "org-1",
+    name: "Hana Takahashi",
+    admin: false,
+    status: "active",
+    createdAt: 1700000010,
+  };
+
+  mocks.fetchSession.mockResolvedValue({ ...SESSION, orgId: "" });
+  mocks.listKeys.mockResolvedValue({ ok: true, data: { keys: [] } });
+  mocks.listOrgs
+    .mockResolvedValueOnce({ ok: true, data: { orgs: [org], next: "o_2" } })
+    .mockResolvedValueOnce({ ok: true, data: { orgs: [sandbox] } });
+  mocks.listMembers
+    .mockResolvedValueOnce({ ok: true, data: { members: [me], next: "m_2" } })
+    .mockResolvedValueOnce({ ok: true, data: { members: [colleague] } });
+  mocks.createSandbox.mockResolvedValueOnce({
+    ok: true,
+    data: { ...sandbox, id: "sbx-2", name: "Preview" },
+  });
+  mocks.deleteSandbox.mockResolvedValueOnce({ ok: true, data: { ...sandbox, status: "deleted" } });
+  mocks.renameOrg.mockResolvedValueOnce({ ok: true, data: { ...org, name: "Acme Labs" } });
+  mocks.setMemberAdmin.mockResolvedValueOnce({ ok: true, data: { ...colleague, admin: true } });
+
+  render(
+    <MemoryRouter>
+      <Profile />
+    </MemoryRouter>,
+  );
+
+  const layerGroup = await screen.findByRole("group", { name: "Map layers" });
+  await userEvent.click(within(layerGroup).getByRole("button", { name: /Organization/ }));
+
+  // Create and delete sandbox via top-bar New menu
+  await userEvent.click(screen.getByRole("button", { name: /^New/ }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "+ New sandbox" }));
+  await userEvent.type(screen.getByLabelText("Sandbox name"), "Preview");
+  await userEvent.click(screen.getByRole("button", { name: "Create sandbox" }));
+  expect(await screen.findByRole("button", { name: /Preview/ })).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole("button", { name: /Staging/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Delete sandbox" }));
+  await userEvent.click(screen.getByRole("button", { name: "Delete sandbox" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: /Staging/ })).not.toBeInTheDocument(),
+  );
+
+  // Rename org and promote member via docked inspector
+  await userEvent.click(screen.getByRole("button", { name: "Acme Studio organization settings" }));
+  await userEvent.click(screen.getByRole("button", { name: "Rename organization" }));
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(
+    await screen.findByRole("button", { name: "Acme Labs organization settings" }),
+  ).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole("button", { name: /Hana Takahashi/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Make admin" }));
+  await userEvent.click(screen.getByRole("button", { name: "Make admin" }));
+  expect(await screen.findByRole("button", { name: "Remove admin" })).toBeInTheDocument();
+});
+
+test("gracefully falls back when listOrgs or listMembers fails or unmounts during member load", async () => {
+  const org: Org = {
+    id: "org-1",
+    kind: "standard",
+    name: "Acme Studio",
+    createdBy: "u-1",
+    createdAt: 1700000000,
+    status: "active",
+  };
+  mocks.fetchSession.mockResolvedValue(SESSION);
+  mocks.listKeys.mockResolvedValue({ ok: true, data: { keys: [] } });
+  mocks.listOrgs.mockResolvedValueOnce({ ok: false, code: "unavailable" });
+
+  const first = render(
+    <MemoryRouter>
+      <Profile />
+    </MemoryRouter>,
+  );
+  expect(
+    await screen.findByRole("button", { name: /Create your first API key/ }),
+  ).toBeInTheDocument();
+  first.unmount();
+
+  mocks.listOrgs.mockResolvedValueOnce({ ok: true, data: { orgs: [org] } });
+  mocks.listMembers.mockResolvedValueOnce({ ok: false, code: "unavailable" });
+  const second = render(
+    <MemoryRouter>
+      <Profile />
+    </MemoryRouter>,
+  );
+  expect(
+    await screen.findByRole("button", { name: /Create your first API key/ }),
+  ).toBeInTheDocument();
+  second.unmount();
+
+  const membersDef = deferred<{ ok: true; data: { members: OrgMember[] } }>();
+  mocks.listOrgs.mockResolvedValueOnce({ ok: true, data: { orgs: [org] } });
+  mocks.listMembers.mockReturnValueOnce(membersDef.promise);
+  const third = render(
+    <MemoryRouter>
+      <Profile />
+    </MemoryRouter>,
+  );
+  await waitFor(() => expect(mocks.listMembers).toHaveBeenCalledTimes(2));
+  third.unmount();
+  await act(async () => membersDef.resolve({ ok: true, data: { members: [] } }));
 });
