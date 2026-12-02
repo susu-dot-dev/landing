@@ -1,4 +1,13 @@
-import { type MouseEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type FormEvent,
+  type MouseEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Link } from "react-router";
 import {
   computeMapPinPositions,
@@ -19,14 +28,26 @@ import {
 import { PALETTE_KEYS, type PaletteKey } from "@/components/landing/types";
 import { APP_URL } from "@/lib/app";
 import type { ApiKey, CreatedApiKey } from "@/lib/keys";
+import { type Org, type OrgMember, searchDirectory } from "@/lib/orgs";
 import { CreateKeyDialog } from "./CreateKeyDialog";
 import { KeyDetailSheet } from "./KeyDetailSheet";
+import { OrgInspector, type OrgInspectorMode } from "./OrgInspector";
+import {
+  computeMillingMemberPositions,
+  computeSandboxPositions,
+  formatSandboxTimeLeft,
+  memberDisplayName,
+  memberShortLabel,
+} from "./orgHelpers";
+import { SandboxDialog, type SandboxDialogMode } from "./SandboxDialog";
 
 export type MapFactory = (canvas: HTMLCanvasElement, options: MapOptions) => MapController;
 
 const defaultCreateMap: MapFactory = (canvas, options) => new InkMap(canvas, options);
 
 const RESIZE_SETTLE_MS = 350;
+const DIRECTORY_SEARCH_DEBOUNCE_MS = 180;
+const EMPTY_ID_SET: ReadonlySet<string> = new Set();
 
 interface MapSoot {
   id: string;
@@ -46,7 +67,7 @@ const MAP_SOOTS: readonly MapSoot[] = [
 interface PreviewNode {
   id: string;
   name: string;
-  kind: "agent" | "org";
+  kind: "agent";
   x: number;
   y: number;
   description: string;
@@ -73,31 +94,26 @@ const PREVIEW_AGENTS: readonly PreviewNode[] = [
   },
 ];
 
-const PREVIEW_ORGS: readonly PreviewNode[] = [
-  {
-    id: "preview-org-1",
-    name: "Organizations",
-    kind: "org",
-    x: 0.61,
-    y: 0.23,
-    description:
-      "Organization management will appear on this layer so you can view shared memberships and team spaces alongside your personal keys.",
-  },
-];
-
 type SelectedPin =
   | { kind: "harbor" }
   | { kind: "key"; id: string }
   | { kind: "agent"; id: string }
-  | { kind: "org"; id: string }
+  | { kind: "org" }
+  | { kind: "member"; id: string }
+  | { kind: "sandbox"; id: string }
+  | { kind: "create-sandbox" }
   | null;
 
 export type ProfileMapStatus = "loading" | "signed_out" | "error" | "ready";
 
 export interface ProfileMapProps {
   status?: ProfileMapStatus;
+  userId?: string | null;
+  userOrgId?: string | null;
   userName: string | null;
   keys: ApiKey[];
+  orgs?: Org[];
+  members?: OrgMember[];
   errorMessage?: string;
   onRetry?: () => void;
   onOpenSignIn?: () => void;
@@ -105,6 +121,10 @@ export interface ProfileMapProps {
   signInDialog?: ReactNode;
   onKeyCreated: (created: CreatedApiKey) => void;
   onKeyUpdated: (updated: ApiKey) => void;
+  onOrgUpdated?: (updated: Org) => void;
+  onSandboxCreated?: (created: Org) => void;
+  onSandboxDeleted?: (deleted: Org) => void;
+  onMemberUpdated?: (updated: OrgMember) => void;
   onUnauthenticated: () => void;
   onLogout: () => void;
   logoutError?: string | null;
@@ -114,8 +134,12 @@ export interface ProfileMapProps {
 
 export function ProfileMap({
   status = "ready",
+  userId = null,
+  userOrgId = null,
   userName,
   keys,
+  orgs = [],
+  members = [],
   errorMessage,
   onRetry,
   onOpenSignIn,
@@ -123,6 +147,10 @@ export function ProfileMap({
   signInDialog,
   onKeyCreated,
   onKeyUpdated,
+  onOrgUpdated,
+  onSandboxCreated,
+  onSandboxDeleted,
+  onMemberUpdated,
   onUnauthenticated,
   onLogout,
   logoutError = null,
@@ -135,13 +163,25 @@ export function ProfileMap({
   const [showInactive, setShowInactive] = useState(false);
   const [showAgents, setShowAgents] = useState(false);
   const [showOrgs, setShowOrgs] = useState(false);
+  const [showRevoked, setShowRevoked] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [directoryMatchIds, setDirectoryMatchIds] = useState<ReadonlySet<string> | null>(null);
+  const [searchingDirectory, setSearchingDirectory] = useState(false);
   const [selectedPin, setSelectedPin] = useState<SelectedPin>(null);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
+  const [isCreateMenuOpen, setIsCreateMenuOpen] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const mapRef = useRef<MapController | null>(null);
   const createTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const preSearchLayersRef = useRef<{
+    showKeys: boolean;
+    showOrgs: boolean;
+    showInactive: boolean;
+    showRevoked: boolean;
+  } | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current as HTMLCanvasElement;
@@ -184,8 +224,9 @@ export function ProfileMap({
     const target = event.target as Element;
     if (!target.closest(".profile-toolbar-right")) {
       setIsAccountMenuOpen(false);
+      setIsCreateMenuOpen(false);
     }
-    if (target.closest("button, a, input, select, dialog, aside, header")) {
+    if (target.closest("button, a, input, select, dialog, aside, header, form")) {
       return;
     }
     setPalette((current) => {
@@ -208,22 +249,165 @@ export function ProfileMap({
   useEffect(() => {
     if (!isReady) setIsCreateOpen(false);
   }, [isReady]);
-  const hasInactiveKeys = keys.some((key) => key.status !== "active");
-  const visibleKeys =
-    isReady && showKeys
-      ? showInactive
-        ? keys
-        : keys.filter((key) => key.status === "active")
-      : [];
 
-  // Reserve one extra map slot for the contextual "+ New API key" pin when keys are visible.
-  const pinPositions = computeMapPinPositions(visibleKeys.length > 0 ? visibleKeys.length + 1 : 0);
-  const positionedKeys = visibleKeys.map((key, index) => ({
-    key,
-    pos: pinPositions[index] as MapPoint,
-  }));
-  const addKeyPinPos =
-    visibleKeys.length > 0 ? (pinPositions[visibleKeys.length] as MapPoint) : null;
+  const primaryOrg = useMemo(
+    () =>
+      orgs.find((org) => org.kind === "standard" && org.id === userOrgId) ??
+      orgs.find((org) => org.kind === "standard") ??
+      null,
+    [orgs, userOrgId],
+  );
+  const sandboxes = useMemo(() => orgs.filter((org) => org.kind === "sandbox"), [orgs]);
+  const activeMembers = useMemo(
+    () => members.filter((member) => member.status === "active"),
+    [members],
+  );
+  const activeAdmins = useMemo(
+    () => activeMembers.filter((member) => member.admin),
+    [activeMembers],
+  );
+  const hasRevokedMembers = useMemo(
+    () => members.some((member) => member.status === "revoked"),
+    [members],
+  );
+  const viewerCanAdminister = useMemo(
+    () => userId !== null && activeAdmins.some((member) => member.id === userId),
+    [activeAdmins, userId],
+  );
+
+  // Global search: query authsu's directory endpoint whenever 2+ characters are entered.
+  const trimmedSearch = searchQuery.trim();
+  const isSearching = isReady && trimmedSearch !== "";
+  useEffect(() => {
+    if (!isReady || !primaryOrg || [...trimmedSearch].length < 2) {
+      setDirectoryMatchIds(null);
+      setSearchingDirectory(false);
+      return;
+    }
+
+    let cancelled = false;
+    setSearchingDirectory(true);
+    const timer = window.setTimeout(() => {
+      void searchDirectory(primaryOrg.id, trimmedSearch).then((result) => {
+        if (cancelled) return;
+        setSearchingDirectory(false);
+        if (result.ok) {
+          setDirectoryMatchIds(new Set(result.data.map((item) => item.id)));
+        } else {
+          setDirectoryMatchIds(null);
+        }
+      });
+    }, DIRECTORY_SEARCH_DEBOUNCE_MS);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isReady, primaryOrg, trimmedSearch]);
+
+  // Match across all layers simultaneously: API keys, organization members, and sandboxes.
+  const matchedKeyIds = useMemo<ReadonlySet<string>>(() => {
+    if (!isSearching) return EMPTY_ID_SET;
+    const needle = trimmedSearch.toLowerCase();
+    const ids = new Set<string>();
+    for (const key of keys) {
+      if (
+        key.name.toLowerCase().includes(needle) ||
+        key.scopes.some((scope) => scope.toLowerCase().includes(needle))
+      ) {
+        ids.add(key.id);
+      }
+    }
+    return ids;
+  }, [isSearching, trimmedSearch, keys]);
+
+  const matchedMemberIds = useMemo<ReadonlySet<string>>(() => {
+    if (!isSearching) return EMPTY_ID_SET;
+    const needle = trimmedSearch.toLowerCase();
+    const ids = new Set<string>();
+    if (directoryMatchIds) {
+      for (const id of directoryMatchIds) {
+        ids.add(id);
+      }
+    }
+    for (const member of members) {
+      if (memberDisplayName(member).toLowerCase().includes(needle)) {
+        ids.add(member.id);
+      }
+    }
+    return ids;
+  }, [isSearching, trimmedSearch, directoryMatchIds, members]);
+
+  const matchedSandboxIds = useMemo<ReadonlySet<string>>(() => {
+    if (!isSearching) return EMPTY_ID_SET;
+    const needle = trimmedSearch.toLowerCase();
+    const ids = new Set<string>();
+    for (const sandbox of sandboxes) {
+      if (sandbox.name.toLowerCase().includes(needle)) {
+        ids.add(sandbox.id);
+      }
+    }
+    return ids;
+  }, [isSearching, trimmedSearch, sandboxes]);
+
+  // Auto-activate the matching layer when global search finds results on another layer.
+  useEffect(() => {
+    if (!isSearching) return;
+    const keyMatches = matchedKeyIds.size;
+    const orgMatches = matchedMemberIds.size + matchedSandboxIds.size;
+
+    if (keyMatches > 0 && orgMatches === 0) {
+      setShowKeys(true);
+      setShowOrgs(false);
+      const hasActiveKeyMatch = keys.some(
+        (key) => key.status === "active" && matchedKeyIds.has(key.id),
+      );
+      if (!hasActiveKeyMatch) setShowInactive(true);
+    } else if (orgMatches > 0 && keyMatches === 0) {
+      setShowOrgs(true);
+      setShowKeys(false);
+      const hasActiveOrgMatch =
+        matchedSandboxIds.size > 0 ||
+        activeMembers.some((member) => matchedMemberIds.has(member.id));
+      if (!hasActiveOrgMatch) setShowRevoked(true);
+    }
+  }, [isSearching, matchedKeyIds, matchedMemberIds, matchedSandboxIds, keys, activeMembers]);
+
+  const totalMatchCount = isSearching
+    ? matchedKeyIds.size + matchedMemberIds.size + matchedSandboxIds.size
+    : 0;
+
+  const hasInactiveKeys = keys.some((key) => key.status !== "active");
+  const visibleKeys = useMemo(
+    () =>
+      isReady && showKeys
+        ? showInactive
+          ? keys
+          : keys.filter((key) => key.status === "active")
+        : [],
+    [isReady, showKeys, showInactive, keys],
+  );
+
+  const positionedKeys = useMemo(() => {
+    const pinPositions = computeMapPinPositions(visibleKeys.length);
+    return visibleKeys.map((key, index) => ({
+      key,
+      pos: pinPositions[index] as MapPoint,
+    }));
+  }, [visibleKeys]);
+
+  const visibleMembers = useMemo(
+    () => (isReady && showOrgs ? (showRevoked ? members : activeMembers) : []),
+    [isReady, showOrgs, showRevoked, members, activeMembers],
+  );
+  const millingLayout = useMemo(
+    () => computeMillingMemberPositions(visibleMembers, userId, matchedMemberIds),
+    [visibleMembers, userId, matchedMemberIds],
+  );
+  const sandboxLayout = useMemo(
+    () => computeSandboxPositions(isReady && showOrgs ? sandboxes : []),
+    [isReady, showOrgs, sandboxes],
+  );
 
   const selectedKey =
     isReady && selectedPin?.kind === "key"
@@ -232,11 +416,62 @@ export function ProfileMap({
   const selectedPreview =
     isReady && selectedPin?.kind === "agent"
       ? PREVIEW_AGENTS.find((item) => item.id === selectedPin.id)
-      : isReady && selectedPin?.kind === "org"
-        ? PREVIEW_ORGS.find((item) => item.id === selectedPin.id)
-        : undefined;
+      : undefined;
+
+  const orgInspectorMode: OrgInspectorMode | null = useMemo(() => {
+    if (!isReady || !selectedPin) return null;
+    if (selectedPin.kind === "member") {
+      const found = members.find((item) => item.id === selectedPin.id);
+      return found ? { kind: "member", member: found } : null;
+    }
+    if (selectedPin.kind === "org" && primaryOrg) {
+      return {
+        kind: "org",
+        org: primaryOrg,
+        activeMembers: activeMembers.length,
+        adminCount: activeAdmins.length,
+        sandboxCount: sandboxes.length,
+      };
+    }
+    return null;
+  }, [
+    isReady,
+    selectedPin,
+    members,
+    primaryOrg,
+    activeMembers.length,
+    activeAdmins.length,
+    sandboxes.length,
+  ]);
+
+  const sandboxDialogMode: SandboxDialogMode | null = useMemo(() => {
+    if (!isReady || !selectedPin) return null;
+    if (selectedPin.kind === "create-sandbox") return { kind: "create" };
+    if (selectedPin.kind === "sandbox") {
+      const found = sandboxes.find((item) => item.id === selectedPin.id);
+      return found ? { kind: "detail", org: found } : null;
+    }
+    return null;
+  }, [isReady, selectedPin, sandboxes]);
+
+  const handleSearchChange = (nextValue: string) => {
+    const wasSearching = searchQuery.trim() !== "";
+    const willSearch = nextValue.trim() !== "";
+    if (!wasSearching && willSearch) {
+      preSearchLayersRef.current = { showKeys, showOrgs, showInactive, showRevoked };
+    } else if (wasSearching && !willSearch && preSearchLayersRef.current !== null) {
+      const saved = preSearchLayersRef.current;
+      preSearchLayersRef.current = null;
+      setShowKeys(saved.showKeys);
+      setShowOrgs(saved.showOrgs);
+      setShowInactive(saved.showInactive);
+      setShowRevoked(saved.showRevoked);
+    }
+    setSearchQuery(nextValue);
+  };
 
   const toggleKeysLayer = () => {
+    preSearchLayersRef.current = null;
     setShowKeys((prev) => {
       const next = !prev;
       if (!next && selectedPin?.kind === "key") {
@@ -257,9 +492,16 @@ export function ProfileMap({
   };
 
   const toggleOrgsLayer = () => {
+    preSearchLayersRef.current = null;
     setShowOrgs((prev) => {
       const next = !prev;
-      if (!next && selectedPin?.kind === "org") {
+      if (
+        !next &&
+        (selectedPin?.kind === "member" ||
+          selectedPin?.kind === "org" ||
+          selectedPin?.kind === "sandbox" ||
+          selectedPin?.kind === "create-sandbox")
+      ) {
         setSelectedPin(null);
       }
       return next;
@@ -272,7 +514,38 @@ export function ProfileMap({
     setSelectedPin(null);
   };
 
+  const selectPin = (pin: Exclude<SelectedPin, null>) => {
+    preSearchLayersRef.current = null;
+    setSelectedPin(pin);
+  };
+
+  const handleGlobalSearchSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!isSearching) return;
+    if (showKeys) {
+      const keyMatch = positionedKeys.find(({ key }) => matchedKeyIds.has(key.id));
+      if (keyMatch) {
+        selectPin({ kind: "key", id: keyMatch.key.id });
+        return;
+      }
+    }
+    if (showOrgs) {
+      const memberMatch = millingLayout.visible.find((item) =>
+        matchedMemberIds.has(item.member.id),
+      );
+      if (memberMatch) {
+        selectPin({ kind: "member", id: memberMatch.member.id });
+        return;
+      }
+      const sandboxMatch = sandboxLayout.sandboxes.find(({ org }) => matchedSandboxIds.has(org.id));
+      if (sandboxMatch) {
+        selectPin({ kind: "sandbox", id: sandboxMatch.org.id });
+      }
+    }
+  };
+
   const displayName = userName ?? "Account";
+  const showDecorativeSoots = !isReady || !showOrgs || millingLayout.visible.length === 0;
 
   return (
     // Pointer-only shortcut on the decorative map canvas; controls remain keyboard accessible.
@@ -282,24 +555,26 @@ export function ProfileMap({
       <canvas ref={canvasRef} className="profile-map-canvas" aria-hidden="true" tabIndex={-1} />
       <div className="landing-paper-overlay" aria-hidden="true" />
 
-      {/* Palette-matched miniature soot sprites inhabiting the map */}
-      <div className="profile-soots" aria-hidden="true">
-        {MAP_SOOTS.map((soot) => (
-          <img
-            key={soot.id}
-            className="profile-soot-sprite"
-            src={sootSrc(palette, soot.variant)}
-            srcSet={sootSrcSet(palette, soot.variant)}
-            sizes={`${soot.size}px`}
-            alt=""
-            style={{
-              left: `${soot.x * 100}%`,
-              top: `${soot.y * 100}%`,
-              width: `${soot.size}px`,
-            }}
-          />
-        ))}
-      </div>
+      {/* Palette-matched miniature soot sprites when not showing live organization members */}
+      {showDecorativeSoots && (
+        <div className="profile-soots" aria-hidden="true">
+          {MAP_SOOTS.map((soot) => (
+            <img
+              key={soot.id}
+              className="profile-soot-sprite"
+              src={sootSrc(palette, soot.variant)}
+              srcSet={sootSrcSet(palette, soot.variant)}
+              sizes={`${soot.size}px`}
+              alt=""
+              style={{
+                left: `${soot.x * 100}%`,
+                top: `${soot.y * 100}%`,
+                width: `${soot.size}px`,
+              }}
+            />
+          ))}
+        </div>
+      )}
 
       {isReady && (
         <svg
@@ -308,17 +583,21 @@ export function ProfileMap({
           preserveAspectRatio="none"
           aria-hidden="true"
         >
-          {positionedKeys.map(({ key, pos }) => (
-            <line
-              key={key.id}
-              x1={HARBOR_ANCHOR.x * 100}
-              y1={HARBOR_ANCHOR.y * 100}
-              x2={pos.x * 100}
-              y2={pos.y * 100}
-              className="profile-link-line"
-              data-selected={selectedKey?.id === key.id ? "true" : undefined}
-            />
-          ))}
+          {positionedKeys.map(({ key, pos }) => {
+            const isHighlight =
+              selectedKey?.id === key.id || (isSearching && matchedKeyIds.has(key.id));
+            return (
+              <line
+                key={key.id}
+                x1={HARBOR_ANCHOR.x * 100}
+                y1={HARBOR_ANCHOR.y * 100}
+                x2={pos.x * 100}
+                y2={pos.y * 100}
+                className="profile-link-line"
+                data-selected={isHighlight ? "true" : undefined}
+              />
+            );
+          })}
           {showAgents &&
             PREVIEW_AGENTS.map((agent) => (
               <line
@@ -331,49 +610,220 @@ export function ProfileMap({
               />
             ))}
           {showOrgs &&
-            PREVIEW_ORGS.map((org) => (
-              <line
-                key={org.id}
-                x1={HARBOR_ANCHOR.x * 100}
-                y1={HARBOR_ANCHOR.y * 100}
-                x2={org.x * 100}
-                y2={org.y * 100}
-                className="profile-link-line profile-link-line-preview"
-              />
-            ))}
+            millingLayout.visible.map((item) => {
+              const isSelected =
+                selectedPin?.kind === "member" && selectedPin.id === item.member.id;
+              const isMatch = isSearching && matchedMemberIds.has(item.member.id);
+              if (!isSelected && !isMatch) return null;
+              return (
+                <line
+                  key={`member-sightline-${item.member.id}`}
+                  x1={HARBOR_ANCHOR.x * 100}
+                  y1={HARBOR_ANCHOR.y * 100}
+                  x2={item.pos.x * 100}
+                  y2={item.pos.y * 100}
+                  className="profile-link-line"
+                  data-selected="true"
+                />
+              );
+            })}
+          {showOrgs &&
+            sandboxLayout.sandboxes.map(({ org, pos }) => {
+              const isHighlight =
+                (selectedPin?.kind === "sandbox" && selectedPin.id === org.id) ||
+                (isSearching && matchedSandboxIds.has(org.id));
+              return (
+                <line
+                  key={`sandbox-link-${org.id}`}
+                  x1={HARBOR_ANCHOR.x * 100}
+                  y1={HARBOR_ANCHOR.y * 100}
+                  x2={pos.x * 100}
+                  y2={pos.y * 100}
+                  className="profile-link-line"
+                  data-selected={isHighlight ? "true" : undefined}
+                />
+              );
+            })}
         </svg>
       )}
 
       <main className="profile-map-content">
         <div className="profile-toolbar-wrap">
           <header className="profile-toolbar">
-            <div className="profile-toolbar-left">
-              <a href={APP_URL} className="profile-back-link" aria-label="Back to app.susu.dev">
-                ← Back to app
-              </a>
-            </div>
+            <div className="profile-toolbar-row">
+              <div className="profile-toolbar-left">
+                <a href={APP_URL} className="profile-back-link" aria-label="Back to app.susu.dev">
+                  ← Back to app
+                </a>
+              </div>
 
-            {isReady && (
-              <fieldset
-                className="profile-toolbar-layers profile-legend-inline"
-                aria-label="Map layers"
-              >
+              {isReady && (
+                <form className="profile-global-search" onSubmit={handleGlobalSearchSubmit}>
+                  <span
+                    className="profile-lantern-icon"
+                    data-active={isSearching ? "true" : undefined}
+                    aria-hidden="true"
+                  />
+                  <input
+                    ref={searchInputRef}
+                    type="search"
+                    className="profile-lantern-input"
+                    aria-label="Search API keys, members, or sandboxes"
+                    placeholder="Search API keys, members, or sandboxes…"
+                    value={searchQuery}
+                    onChange={(event) => handleSearchChange(event.target.value)}
+                  />
+                  {isSearching && (
+                    <span className="profile-lantern-status" aria-live="polite">
+                      {searchingDirectory
+                        ? "Searching…"
+                        : totalMatchCount === 0
+                          ? "No matches"
+                          : `${totalMatchCount} matching`}
+                    </span>
+                  )}
+                  {isSearching && (
+                    <button
+                      type="button"
+                      className="profile-lantern-clear"
+                      aria-label="Clear search"
+                      onClick={() => {
+                        handleSearchChange("");
+                        searchInputRef.current?.focus();
+                      }}
+                    >
+                      ×
+                    </button>
+                  )}
+                </form>
+              )}
+
+              {isReady && (
+                <div className="profile-toolbar-right">
+                  {primaryOrg ? (
+                    <div className="profile-action-menu-wrap">
+                      <button
+                        ref={createTriggerRef}
+                        type="button"
+                        className="profile-new-btn"
+                        aria-haspopup="menu"
+                        aria-expanded={isCreateMenuOpen}
+                        onClick={() => {
+                          setIsAccountMenuOpen(false);
+                          setIsCreateMenuOpen((prev) => !prev);
+                        }}
+                      >
+                        <span className="landing-dialog-seal" aria-hidden="true" />
+                        <span>New</span>
+                        <span className="profile-account-caret" aria-hidden="true">
+                          ▾
+                        </span>
+                      </button>
+                      {isCreateMenuOpen && (
+                        <div className="profile-account-menu profile-new-menu" role="menu">
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="profile-account-menu-item"
+                            onClick={() => {
+                              setIsCreateMenuOpen(false);
+                              setIsCreateOpen(true);
+                            }}
+                          >
+                            + New API key
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="profile-account-menu-item"
+                            onClick={() => {
+                              setIsCreateMenuOpen(false);
+                              setShowOrgs(true);
+                              selectPin({ kind: "create-sandbox" });
+                            }}
+                          >
+                            + New sandbox
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <button
+                      ref={createTriggerRef}
+                      type="button"
+                      className="profile-new-btn"
+                      aria-haspopup="dialog"
+                      onClick={() => setIsCreateOpen(true)}
+                    >
+                      <span className="landing-dialog-seal" aria-hidden="true" />
+                      <span>+ New API key</span>
+                    </button>
+                  )}
+
+                  <span className="profile-divider" aria-hidden="true" />
+
+                  <button
+                    type="button"
+                    className="profile-account-btn"
+                    aria-haspopup="menu"
+                    aria-expanded={isAccountMenuOpen}
+                    onClick={() => {
+                      setIsCreateMenuOpen(false);
+                      setIsAccountMenuOpen((prev) => !prev);
+                    }}
+                  >
+                    <span className="profile-identity-dot" aria-hidden="true" />
+                    <span>{displayName}</span>
+                    <span className="profile-account-caret" aria-hidden="true">
+                      ▾
+                    </span>
+                  </button>
+                  {isAccountMenuOpen && (
+                    <div className="profile-account-menu" role="menu">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="profile-account-menu-item"
+                        onClick={() => {
+                          setIsAccountMenuOpen(false);
+                          onLogout();
+                        }}
+                      >
+                        Log out
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </header>
+        </div>
+
+        {/* Cartographic Map Legend for toggling layers */}
+        {isReady && (
+          <aside className="profile-legend-card profile-ui-reveal" aria-label="Map legend">
+            <p className="profile-legend-heading">Map Legend</p>
+            <fieldset className="profile-legend-list" aria-label="Map layers">
+              <div className="profile-legend-item">
                 <button
                   type="button"
-                  className="profile-layer-btn"
+                  className="profile-legend-toggle"
                   aria-pressed={showKeys}
                   onClick={toggleKeysLayer}
                 >
                   <span className="profile-layer-swatch profile-swatch-key" aria-hidden="true" />
-                  <span>API Keys</span>
+                  <span className="profile-legend-label">API Keys</span>
                   <span className="profile-layer-count">{keys.length}</span>
                 </button>
                 {showKeys && hasInactiveKeys && (
                   <button
                     type="button"
-                    className="profile-layer-btn"
+                    className="profile-legend-subtoggle"
                     aria-pressed={showInactive}
-                    onClick={() => setShowInactive((prev) => !prev)}
+                    onClick={() => {
+                      preSearchLayersRef.current = null;
+                      setShowInactive((prev) => !prev);
+                    }}
                   >
                     <span
                       className="profile-layer-swatch profile-swatch-inactive"
@@ -382,69 +832,78 @@ export function ProfileMap({
                     <span>Show inactive</span>
                   </button>
                 )}
+              </div>
+
+              <div className="profile-legend-item">
                 <button
                   type="button"
-                  className="profile-layer-btn"
-                  aria-pressed={showAgents}
-                  onClick={toggleAgentsLayer}
-                >
-                  <span className="profile-layer-swatch profile-swatch-agent" aria-hidden="true" />
-                  <span>Agents</span>
-                  <span className="profile-pin-badge">Soon</span>
-                </button>
-                <button
-                  type="button"
-                  className="profile-layer-btn"
+                  className="profile-legend-toggle"
                   aria-pressed={showOrgs}
                   onClick={toggleOrgsLayer}
                 >
                   <span className="profile-layer-swatch profile-swatch-org" aria-hidden="true" />
-                  <span>Organizations</span>
-                  <span className="profile-pin-badge">Soon</span>
+                  <span className="profile-legend-label">Organization</span>
+                  {primaryOrg && (
+                    <span className="profile-layer-count">{activeMembers.length}</span>
+                  )}
                 </button>
-              </fieldset>
-            )}
-
-            {isReady && (
-              <div className="profile-toolbar-right">
-                <button
-                  type="button"
-                  className="profile-account-btn"
-                  aria-haspopup="menu"
-                  aria-expanded={isAccountMenuOpen}
-                  onClick={() => setIsAccountMenuOpen((prev) => !prev)}
-                >
-                  <span className="profile-identity-dot" aria-hidden="true" />
-                  <span>{displayName}</span>
-                  <span className="profile-account-caret" aria-hidden="true">
-                    ▾
-                  </span>
-                </button>
-                {isAccountMenuOpen && (
-                  <div className="profile-account-menu" role="menu">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="profile-account-menu-item"
-                      onClick={() => {
-                        setIsAccountMenuOpen(false);
-                        onLogout();
-                      }}
-                    >
-                      Log out
-                    </button>
-                  </div>
+                {showOrgs && primaryOrg && (
+                  <button
+                    type="button"
+                    className="profile-legend-subtoggle"
+                    aria-pressed={selectedPin?.kind === "org"}
+                    aria-label={`${primaryOrg.name} organization settings`}
+                    onClick={() =>
+                      setSelectedPin((prev) => (prev?.kind === "org" ? null : { kind: "org" }))
+                    }
+                  >
+                    <span className="landing-dialog-seal" aria-hidden="true" />
+                    <span className="profile-legend-org-name">{primaryOrg.name}</span>
+                    {millingLayout.hiddenCount > 0 && (
+                      <span className="profile-layer-count">+{millingLayout.hiddenCount}</span>
+                    )}
+                  </button>
+                )}
+                {showOrgs && hasRevokedMembers && (
+                  <button
+                    type="button"
+                    className="profile-legend-subtoggle"
+                    aria-pressed={showRevoked}
+                    onClick={() => {
+                      preSearchLayersRef.current = null;
+                      setShowRevoked((prev) => !prev);
+                    }}
+                  >
+                    <span
+                      className="profile-layer-swatch profile-swatch-inactive"
+                      aria-hidden="true"
+                    />
+                    <span>Show revoked</span>
+                  </button>
                 )}
               </div>
-            )}
-          </header>
-        </div>
+
+              <div className="profile-legend-item">
+                <button
+                  type="button"
+                  className="profile-legend-toggle"
+                  aria-pressed={showAgents}
+                  onClick={toggleAgentsLayer}
+                >
+                  <span className="profile-layer-swatch profile-swatch-agent" aria-hidden="true" />
+                  <span className="profile-legend-label">Agents</span>
+                  <span className="profile-pin-badge">Soon</span>
+                </button>
+              </div>
+            </fieldset>
+          </aside>
+        )}
 
         {/* Only show a quiet loading pill below the top bar if auth/data outlasts draw-in */}
         {status === "loading" && mapReady && (
           <p role="status" aria-live="polite" className="profile-pill profile-loading-pill">
             <span className="landing-dialog-pulse" aria-hidden="true" />
-            <span>Loading your API keys…</span>
+            <span>Loading your profile…</span>
           </p>
         )}
 
@@ -471,7 +930,7 @@ export function ProfileMap({
                   Sign in to susu.dev
                 </h1>
                 <p className="landing-dialog-desc">
-                  Confirm on your device to view and manage your API keys.
+                  Confirm on your device to view and manage your API keys and organization.
                 </p>
               </div>
               <div className="landing-dialog-body">
@@ -510,7 +969,7 @@ export function ProfileMap({
                   Couldn't load your profile
                 </h1>
                 <p className="landing-dialog-desc">
-                  Something got in the way while loading your API keys.
+                  Something got in the way while loading your account.
                 </p>
               </div>
               <div className="landing-dialog-body">
@@ -549,6 +1008,11 @@ export function ProfileMap({
 
               {positionedKeys.map(({ key, pos }) => {
                 const isSelected = selectedKey?.id === key.id;
+                const searchState = isSearching
+                  ? matchedKeyIds.has(key.id)
+                    ? "match"
+                    : "dimmed"
+                  : undefined;
                 return (
                   <button
                     key={key.id}
@@ -557,7 +1021,8 @@ export function ProfileMap({
                     style={{ left: `${pos.x * 100}%`, top: `${pos.y * 100}%` }}
                     data-status={key.status}
                     data-selected={isSelected ? "true" : undefined}
-                    onClick={() => setSelectedPin({ kind: "key", id: key.id })}
+                    data-search={searchState}
+                    onClick={() => selectPin({ kind: "key", id: key.id })}
                   >
                     <span className="profile-pin-head">
                       <span className="profile-pin-title-wrap">
@@ -579,22 +1044,6 @@ export function ProfileMap({
                   </button>
                 );
               })}
-
-              {addKeyPinPos && (
-                <button
-                  ref={createTriggerRef}
-                  type="button"
-                  className="profile-pin profile-pin-create"
-                  style={{ left: `${addKeyPinPos.x * 100}%`, top: `${addKeyPinPos.y * 100}%` }}
-                  aria-haspopup="dialog"
-                  onClick={() => setIsCreateOpen(true)}
-                >
-                  <span className="profile-pin-head">
-                    <span className="landing-dialog-seal" aria-hidden="true" />
-                    <span className="profile-pin-name">+ New API key</span>
-                  </span>
-                </button>
-              )}
 
               {showAgents &&
                 PREVIEW_AGENTS.map((agent) => (
@@ -621,33 +1070,114 @@ export function ProfileMap({
                 ))}
 
               {showOrgs &&
-                PREVIEW_ORGS.map((org) => (
-                  <button
-                    key={org.id}
-                    type="button"
-                    className="profile-pin profile-pin-preview"
-                    style={{ left: `${org.x * 100}%`, top: `${org.y * 100}%` }}
-                    data-selected={
-                      selectedPin?.kind === "org" && selectedPin.id === org.id ? "true" : undefined
-                    }
-                    onClick={() => setSelectedPin({ kind: "org", id: org.id })}
-                  >
-                    <span className="profile-pin-head">
-                      <span className="profile-pin-name">{org.name}</span>
-                      <span className="profile-pin-badge">Soon</span>
-                    </span>
-                    <span className="profile-pin-meta" style={{ display: "block" }}>
-                      Organization
-                    </span>
-                  </button>
-                ))}
+                millingLayout.visible.map((item) => {
+                  const fullName = memberDisplayName(item.member);
+                  const shortName = memberShortLabel(item.member);
+                  const isSelected =
+                    selectedPin?.kind === "member" && selectedPin.id === item.member.id;
+                  const searchState = isSearching
+                    ? matchedMemberIds.has(item.member.id)
+                      ? "match"
+                      : "dimmed"
+                    : undefined;
+                  const spriteSize = item.isCurrentUser || item.member.admin ? 50 : 44;
+
+                  return (
+                    <button
+                      key={item.member.id}
+                      type="button"
+                      className="profile-org-soot"
+                      style={{ left: `${item.pos.x * 100}%`, top: `${item.pos.y * 100}%` }}
+                      data-admin={item.member.admin ? "true" : undefined}
+                      data-current={item.isCurrentUser ? "true" : undefined}
+                      data-status={item.member.status}
+                      data-selected={isSelected ? "true" : undefined}
+                      data-search={searchState}
+                      aria-label={`${fullName}, ${item.member.status === "revoked" ? "Revoked" : item.member.admin ? "Admin" : "Member"}`}
+                      onClick={() => selectPin({ kind: "member", id: item.member.id })}
+                    >
+                      <span className="profile-org-soot-beacon" aria-hidden="true" />
+                      {item.member.admin && item.member.status === "active" && (
+                        <span className="profile-org-soot-admin-ring" aria-hidden="true" />
+                      )}
+                      <span className="profile-org-soot-shadow" aria-hidden="true" />
+                      <img
+                        className="profile-org-soot-img"
+                        src={sootSrc(palette, item.variant)}
+                        srcSet={sootSrcSet(palette, item.variant)}
+                        sizes={`${spriteSize}px`}
+                        alt=""
+                        style={{
+                          width: `${spriteSize}px`,
+                          animationDelay: `${item.bobDelaySec}s`,
+                        }}
+                      />
+                      <span className="profile-org-soot-ribbon">
+                        {item.member.admin && item.member.status === "active" && (
+                          <span className="profile-org-soot-seal" aria-hidden="true" />
+                        )}
+                        <span className="profile-org-soot-label">{shortName}</span>
+                        {item.isCurrentUser && <span className="profile-org-soot-you">You</span>}
+                      </span>
+                    </button>
+                  );
+                })}
+
+              {showOrgs &&
+                sandboxLayout.sandboxes.map(({ org, pos }) => {
+                  const isSelected = selectedPin?.kind === "sandbox" && selectedPin.id === org.id;
+                  const searchState = isSearching
+                    ? matchedSandboxIds.has(org.id)
+                      ? "match"
+                      : "dimmed"
+                    : undefined;
+                  return (
+                    <button
+                      key={org.id}
+                      type="button"
+                      className="profile-pin profile-pin-sandbox"
+                      style={{ left: `${pos.x * 100}%`, top: `${pos.y * 100}%` }}
+                      data-status={org.status}
+                      data-selected={isSelected ? "true" : undefined}
+                      data-search={searchState}
+                      onClick={() => selectPin({ kind: "sandbox", id: org.id })}
+                    >
+                      <span className="profile-pin-head">
+                        <span className="profile-pin-title-wrap">
+                          <span
+                            className="profile-pin-dot"
+                            data-status={org.status}
+                            aria-hidden="true"
+                          />
+                          <span className="profile-pin-name">{org.name}</span>
+                        </span>
+                      </span>
+                      <span className="profile-pin-meta" style={{ display: "block" }}>
+                        Sandbox · {formatSandboxTimeLeft(org)}
+                      </span>
+                    </button>
+                  );
+                })}
             </section>
 
-            {showKeys && visibleKeys.length === 0 && (
+            {showOrgs && !primaryOrg && (
+              <div className="profile-empty-cta-wrap profile-ui-reveal">
+                <div className="profile-empty-cta">
+                  <span className="landing-dialog-seal" aria-hidden="true" />
+                  <span className="profile-empty-cta-copy">
+                    <span className="profile-empty-cta-title">No organization yet</span>
+                    <span className="profile-empty-cta-sub">
+                      Organizations you belong to will appear on your map
+                    </span>
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {showKeys && !showOrgs && visibleKeys.length === 0 && (
               <div className="profile-empty-cta-wrap profile-ui-reveal">
                 {keys.length === 0 ? (
                   <button
-                    ref={createTriggerRef}
                     type="button"
                     className="profile-empty-cta"
                     aria-haspopup="dialog"
@@ -676,16 +1206,6 @@ export function ProfileMap({
                         </span>
                       </span>
                     </button>
-                    <button
-                      ref={createTriggerRef}
-                      type="button"
-                      className="profile-create-btn"
-                      aria-haspopup="dialog"
-                      onClick={() => setIsCreateOpen(true)}
-                    >
-                      <span className="landing-dialog-seal" aria-hidden="true" />
-                      <span>+ New API key</span>
-                    </button>
                   </div>
                 )}
               </div>
@@ -710,23 +1230,35 @@ export function ProfileMap({
                   </div>
                   <div className="profile-inspector-header">
                     <p className="profile-inspector-eyebrow">
-                      {selectedPreview
-                        ? `${selectedPreview.kind === "agent" ? "Agent" : "Organization"} · Coming soon`
-                        : "Account · Susu Harbor"}
+                      {selectedPreview ? "Agent · Coming soon" : "Account · Susu Harbor"}
                     </p>
-                    <h3 className="profile-inspector-title">
+                    <h2 className="profile-inspector-title">
                       {selectedPreview ? selectedPreview.name : displayName}
-                    </h3>
+                    </h2>
                   </div>
                   <div className="landing-dialog-body profile-inspector-body">
                     <p className="landing-dialog-desc" style={{ margin: 0 }}>
                       {selectedPreview
                         ? selectedPreview.description
-                        : "Your account is signed in with a passkey. Toggle map layers in the top toolbar to view your API keys, and upcoming agent and organization views."}
+                        : "Your account is signed in with a passkey. Use the Map Legend to toggle layers, or search from the top bar across API keys, organization members, and sandboxes."}
                     </p>
                   </div>
                 </aside>
               </div>
+            )}
+
+            {orgInspectorMode && primaryOrg && (
+              <OrgInspector
+                mode={orgInspectorMode}
+                orgName={primaryOrg.name}
+                currentUserId={userId}
+                viewerCanAdminister={viewerCanAdminister}
+                palette={palette}
+                onClose={() => setSelectedPin(null)}
+                onOrgUpdated={(updated) => onOrgUpdated?.(updated)}
+                onMemberUpdated={(updated) => onMemberUpdated?.(updated)}
+                onUnauthenticated={onUnauthenticated}
+              />
             )}
           </>
         )}
@@ -739,6 +1271,18 @@ export function ProfileMap({
           apiKey={selectedKey}
           onClose={() => setSelectedPin(null)}
           onUpdated={onKeyUpdated}
+          onUnauthenticated={onUnauthenticated}
+        />
+      )}
+
+      {sandboxDialogMode && (
+        <SandboxDialog
+          mode={sandboxDialogMode}
+          palette={palette}
+          onClose={() => setSelectedPin(null)}
+          onCreated={(created) => onSandboxCreated?.(created)}
+          onUpdated={(updated) => onOrgUpdated?.(updated)}
+          onDeleted={(deleted) => onSandboxDeleted?.(deleted)}
           onUnauthenticated={onUnauthenticated}
         />
       )}

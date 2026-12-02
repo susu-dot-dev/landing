@@ -5,12 +5,33 @@ import { MemoryRouter } from "react-router";
 import type { MapController, MapOptions } from "@/canvas";
 import { PALETTE_STORAGE_KEY } from "@/components/landing/InkStage";
 import type { ApiKey, CreatedApiKey } from "@/lib/keys";
+import type { Org, OrgMember } from "@/lib/orgs";
 import { ProfileMap } from "./ProfileMap";
 
 const mocks = rs.hoisted(() => ({
   createKey: rs.fn(),
   renameKey: rs.fn(),
   revokeKey: rs.fn(),
+  searchDirectory: rs.fn(),
+  createSandbox: rs.fn(),
+  renameOrg: rs.fn(),
+  deleteSandbox: rs.fn(),
+  setMemberAdmin: rs.fn(),
+  revokeMember: rs.fn(),
+}));
+
+rs.mock("@/lib/orgs", () => ({
+  ORG_ERROR_MESSAGES: {
+    unauthenticated: "Your session ended.",
+    unknown: "Something went wrong.",
+  },
+  isValidOrgName: (name: string) => name.trim().length > 0 && name.trim().length <= 256,
+  searchDirectory: mocks.searchDirectory,
+  createSandbox: mocks.createSandbox,
+  renameOrg: mocks.renameOrg,
+  deleteSandbox: mocks.deleteSandbox,
+  setMemberAdmin: mocks.setMemberAdmin,
+  revokeMember: mocks.revokeMember,
 }));
 
 rs.mock("@/lib/keys", () => ({
@@ -91,6 +112,12 @@ beforeEach(() => {
   mocks.createKey.mockReset();
   mocks.renameKey.mockReset();
   mocks.revokeKey.mockReset();
+  mocks.searchDirectory.mockReset();
+  mocks.createSandbox.mockReset();
+  mocks.renameOrg.mockReset();
+  mocks.deleteSandbox.mockReset();
+  mocks.setMemberAdmin.mockReset();
+  mocks.revokeMember.mockReset();
   window.sessionStorage.clear();
   mediaListeners = [];
 
@@ -202,11 +229,11 @@ test("delays loading pill until map draw-in finishes, and supports signed_out an
   );
 
   // During initial map draw-in animation, no loading spinner interrupts the canvas
-  expect(screen.queryByText("Loading your API keys…")).not.toBeInTheDocument();
+  expect(screen.queryByText("Loading your profile…")).not.toBeInTheDocument();
 
   // Once the draw-in completes while still loading, the quiet bottom pill appears
   act(() => drawComplete?.());
-  expect(screen.getByText("Loading your API keys…")).toBeInTheDocument();
+  expect(screen.getByText("Loading your profile…")).toBeInTheDocument();
 
   rerender(
     <MemoryRouter>
@@ -382,13 +409,429 @@ test("toggles API Keys, Show inactive, Agents, and Organizations layers and clea
   await userEvent.click(screen.getByRole("button", { name: /Agents/ }));
   expect(screen.queryByText("Agent · Coming soon")).not.toBeInTheDocument();
 
-  const mapRegion = screen.getByRole("region", { name: "Profile map" });
   const layerGroup = screen.getByRole("group", { name: "Map layers" });
-  await userEvent.click(within(layerGroup).getByRole("button", { name: /Organizations/ }));
-  await userEvent.click(within(mapRegion).getByRole("button", { name: /Organizations/ }));
-  expect(screen.getByText("Organization · Coming soon")).toBeInTheDocument();
-  await userEvent.click(within(layerGroup).getByRole("button", { name: /Organizations/ }));
-  expect(screen.queryByText("Organization · Coming soon")).not.toBeInTheDocument();
+  await userEvent.click(within(layerGroup).getByRole("button", { name: /Organization/ }));
+  expect(screen.getByText("No organization yet")).toBeInTheDocument();
+  await userEvent.click(within(layerGroup).getByRole("button", { name: /Organization/ }));
+  expect(screen.queryByText("No organization yet")).not.toBeInTheDocument();
+});
+
+test("supports global cross-layer search across members, sandboxes, and API keys", async () => {
+  const org: Org = {
+    id: "org-1",
+    kind: "standard",
+    name: "Acme Studio",
+    createdBy: "u-1",
+    createdAt: 1700000000,
+    status: "active",
+  };
+  const sandbox: Org = {
+    id: "sbx-1",
+    kind: "sandbox",
+    name: "Staging",
+    createdBy: "u-1",
+    createdAt: 1700000000,
+    expiresAt: Math.floor(Date.now() / 1000) + 86400 * 10,
+    status: "active",
+  };
+  const members: OrgMember[] = [
+    {
+      id: "u-1",
+      orgId: "org-1",
+      name: "Ada Lovelace",
+      admin: true,
+      status: "active",
+      createdAt: 1700000000,
+    },
+    {
+      id: "u-2",
+      orgId: "org-1",
+      name: "Hana Takahashi",
+      admin: false,
+      status: "active",
+      createdAt: 1700000010,
+    },
+    {
+      id: "u-rev",
+      orgId: "org-1",
+      name: "Jules Moreau",
+      admin: false,
+      status: "revoked",
+      createdAt: 1700000020,
+      revokedAt: 1700005000,
+    },
+  ];
+
+  mocks.searchDirectory
+    .mockResolvedValueOnce({ ok: true, data: [{ id: "u-2", name: "Hana Takahashi" }] })
+    .mockResolvedValueOnce({ ok: false, code: "unknown" })
+    .mockResolvedValue({ ok: true, data: [] });
+
+  render(
+    <MemoryRouter>
+      <ProfileMap
+        userId="u-1"
+        userOrgId="org-1"
+        userName="Ada Lovelace"
+        keys={[
+          makeKey({ id: "k1", name: "Local CLI", scopes: ["key:read"] }),
+          makeKey({ id: "k2", name: "Old Deploy", status: "revoked", revokedAt: 1750000000 }),
+        ]}
+        orgs={[org, sandbox]}
+        members={members}
+        initialPalette="sumi"
+        createMap={() => makeFakeMap()}
+        onKeyCreated={rs.fn()}
+        onKeyUpdated={rs.fn()}
+        onUnauthenticated={rs.fn()}
+        onLogout={rs.fn()}
+      />
+    </MemoryRouter>,
+  );
+
+  const layerGroup = screen.getByRole("group", { name: "Map layers" });
+  const searchInput = screen.getByRole("searchbox", {
+    name: "Search API keys, members, or sandboxes",
+  });
+
+  // Submitting empty search is a no-op
+  fireEvent.submit(searchInput.closest("form") as HTMLFormElement);
+
+  // Starting on API Keys layer, searching "Hana" auto-switches to Organization layer and spotlights Hana
+  await userEvent.type(searchInput, "Hana");
+  await new Promise((r) => setTimeout(r, 240));
+  expect(mocks.searchDirectory).toHaveBeenCalledWith("org-1", "Hana");
+  expect(within(layerGroup).getByRole("button", { name: /Organization/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(screen.getByRole("button", { name: /Hana Takahashi/ })).toHaveAttribute(
+    "data-search",
+    "match",
+  );
+
+  // Pressing Enter opens Hana's docked inspector
+  fireEvent.submit(searchInput.closest("form") as HTMLFormElement);
+  expect(screen.getByRole("complementary", { name: "Hana Takahashi" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Close member details" }));
+
+  // Searching a revoked member auto-enables Show revoked
+  await userEvent.clear(searchInput);
+  await userEvent.type(searchInput, "Jules");
+  await new Promise((r) => setTimeout(r, 240));
+  expect(screen.getByRole("button", { name: /Jules Moreau/ })).toHaveAttribute(
+    "data-search",
+    "match",
+  );
+
+  // Searching a sandbox highlights it and Enter opens SandboxDialog
+  await userEvent.clear(searchInput);
+  await userEvent.type(searchInput, "Staging");
+  expect(screen.getByRole("button", { name: /Staging/ })).toHaveAttribute("data-search", "match");
+  fireEvent.submit(searchInput.closest("form") as HTMLFormElement);
+  expect(screen.getByRole("dialog", { name: "Staging" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Close sandbox details" }));
+
+  // Searching an active API key from Organization layer auto-switches to API Keys
+  await userEvent.clear(searchInput);
+  await userEvent.type(searchInput, "Local CLI");
+  expect(screen.getByRole("button", { name: /Local CLI/ })).toHaveAttribute("data-search", "match");
+
+  // Searching an inactive API key auto-enables Show inactive
+  await userEvent.clear(searchInput);
+  await userEvent.type(searchInput, "Old Deploy");
+  expect(within(layerGroup).getByRole("button", { name: /API Keys/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(screen.getByRole("button", { name: /Old Deploy/ })).toHaveAttribute(
+    "data-search",
+    "match",
+  );
+  fireEvent.submit(searchInput.closest("form") as HTMLFormElement);
+  expect(screen.getByRole("dialog", { name: "Old Deploy" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Close key details" }));
+
+  // No matches on both layers + Clear search
+  await userEvent.clear(searchInput);
+  await userEvent.type(searchInput, "zzz");
+  expect(await screen.findByText("No matches")).toBeInTheDocument();
+  fireEvent.submit(searchInput.closest("form") as HTMLFormElement);
+  await userEvent.click(within(layerGroup).getByRole("button", { name: /Organization/ }));
+  fireEvent.submit(searchInput.closest("form") as HTMLFormElement);
+  await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  expect(searchInput).toHaveValue("");
+});
+
+test("manages docked org/member inspector, sandboxes, New menu, and layer selection", async () => {
+  const org: Org = {
+    id: "org-1",
+    kind: "standard",
+    name: "Acme Studio",
+    createdBy: "u-1",
+    createdAt: 1700000000,
+    status: "active",
+  };
+  const sandbox: Org = {
+    id: "sbx-1",
+    kind: "sandbox",
+    name: "Staging",
+    createdBy: "u-1",
+    createdAt: 1700000000,
+    expiresAt: Math.floor(Date.now() / 1000) + 86400 * 10,
+    status: "active",
+  };
+  const members: OrgMember[] = [
+    {
+      id: "u-1",
+      orgId: "org-1",
+      name: "Ada Lovelace",
+      admin: true,
+      status: "active",
+      createdAt: 1700000000,
+    },
+    {
+      id: "u-2",
+      orgId: "org-1",
+      name: "Hana Takahashi",
+      admin: false,
+      status: "active",
+      createdAt: 1700000010,
+    },
+    {
+      id: "u-rev",
+      orgId: "org-1",
+      name: "Jules Moreau",
+      admin: false,
+      status: "revoked",
+      createdAt: 1700000020,
+      revokedAt: 1700005000,
+    },
+    ...Array.from({ length: 16 }, (_, i) => ({
+      id: `u-extra-${i}`,
+      orgId: "org-1",
+      name: `Scout ${i}`,
+      admin: false,
+      status: "active" as const,
+      createdAt: 1700000100 + i,
+    })),
+  ];
+
+  const onOrgUpdated = rs.fn();
+  const onSandboxCreated = rs.fn();
+  const onSandboxDeleted = rs.fn();
+  const onMemberUpdated = rs.fn();
+
+  mocks.createSandbox.mockResolvedValueOnce({
+    ok: true,
+    data: { ...sandbox, id: "sbx-2", name: "Preview" },
+  });
+  mocks.renameOrg
+    .mockResolvedValueOnce({ ok: true, data: { ...org, name: "Acme Labs" } })
+    .mockResolvedValueOnce({ ok: true, data: { ...sandbox, name: "Staging 2" } });
+  mocks.deleteSandbox.mockResolvedValueOnce({
+    ok: true,
+    data: { ...sandbox, status: "deleted" },
+  });
+  mocks.setMemberAdmin.mockResolvedValueOnce({
+    ok: true,
+    data: { ...members[1], admin: true },
+  });
+
+  const { rerender } = render(
+    <MemoryRouter>
+      <ProfileMap
+        userId="u-1"
+        userOrgId="org-1"
+        userName="Ada Lovelace"
+        keys={[]}
+        orgs={[org, sandbox]}
+        members={members}
+        initialPalette="sumi"
+        createMap={() => makeFakeMap()}
+        onKeyCreated={rs.fn()}
+        onKeyUpdated={rs.fn()}
+        onOrgUpdated={onOrgUpdated}
+        onSandboxCreated={onSandboxCreated}
+        onSandboxDeleted={onSandboxDeleted}
+        onMemberUpdated={onMemberUpdated}
+        onUnauthenticated={rs.fn()}
+        onLogout={rs.fn()}
+      />
+    </MemoryRouter>,
+  );
+
+  const layerGroup = screen.getByRole("group", { name: "Map layers" });
+  await userEvent.click(within(layerGroup).getByRole("button", { name: /Organization/ }));
+
+  // Toggle Show revoked, open org settings, rename org, promote member
+  await userEvent.click(within(layerGroup).getByRole("button", { name: "Show revoked" }));
+  expect(screen.getByRole("button", { name: /Jules Moreau/ })).toBeInTheDocument();
+
+  const orgBtn = screen.getByRole("button", { name: "Acme Studio organization settings" });
+  await userEvent.click(orgBtn);
+  await userEvent.click(screen.getByRole("button", { name: "Rename organization" }));
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(onOrgUpdated).toHaveBeenCalledTimes(1);
+  await userEvent.click(orgBtn);
+  expect(screen.queryByRole("complementary", { name: "Acme Studio" })).not.toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole("button", { name: /Hana Takahashi/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Make admin" }));
+  await userEvent.click(screen.getByRole("button", { name: "Make admin" }));
+  expect(onMemberUpdated).toHaveBeenCalledTimes(1);
+  await userEvent.click(screen.getByRole("button", { name: "Close member details" }));
+
+  // Open New menu, dismiss on outside click, then open + New API key and + New sandbox
+  const newMenuBtn = screen.getByRole("button", { name: /^New/ });
+  await userEvent.click(newMenuBtn);
+  expect(screen.getByRole("menuitem", { name: "+ New API key" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("main").closest(".profile-stage") as HTMLElement);
+  expect(screen.queryByRole("menuitem", { name: "+ New API key" })).not.toBeInTheDocument();
+
+  await userEvent.click(newMenuBtn);
+  await userEvent.click(screen.getByRole("menuitem", { name: "+ New API key" }));
+  expect(screen.getByRole("dialog", { name: "Create API key" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Close create API key dialog" }));
+
+  // Create, rename, and delete sandbox via top-bar New menu
+  await userEvent.click(newMenuBtn);
+  await userEvent.click(screen.getByRole("menuitem", { name: "+ New sandbox" }));
+  await userEvent.type(screen.getByLabelText("Sandbox name"), "Preview");
+  await userEvent.click(screen.getByRole("button", { name: "Create sandbox" }));
+  expect(onSandboxCreated).toHaveBeenCalledTimes(1);
+
+  await userEvent.click(screen.getByRole("button", { name: /Staging/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Rename" }));
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(onOrgUpdated).toHaveBeenCalledTimes(2);
+  await userEvent.click(screen.getByRole("button", { name: "Delete sandbox" }));
+  await userEvent.click(screen.getByRole("button", { name: "Delete sandbox" }));
+  expect(onSandboxDeleted).toHaveBeenCalledTimes(1);
+
+  // Toggling Organization off while a member is selected clears selection
+  await userEvent.click(screen.getByRole("button", { name: /Hana Takahashi/ }));
+  await userEvent.click(within(layerGroup).getByRole("button", { name: /Organization/ }));
+  expect(screen.queryByRole("complementary", { name: "Hana Takahashi" })).not.toBeInTheDocument();
+
+  // Toggling API Keys on and off with no key selected
+  await userEvent.click(within(layerGroup).getByRole("button", { name: /API Keys/ }));
+  await userEvent.click(within(layerGroup).getByRole("button", { name: /API Keys/ }));
+
+  // Rerendering when selected member disappears closes cleanly
+  await userEvent.click(within(layerGroup).getByRole("button", { name: /Organization/ }));
+  await userEvent.click(screen.getByRole("button", { name: /Hana Takahashi/ }));
+  rerender(
+    <MemoryRouter>
+      <ProfileMap
+        userId="u-1"
+        userOrgId="org-1"
+        userName="Ada Lovelace"
+        keys={[]}
+        orgs={[org]}
+        members={[members[0] as OrgMember]}
+        initialPalette="sumi"
+        createMap={() => makeFakeMap()}
+        onKeyCreated={rs.fn()}
+        onKeyUpdated={rs.fn()}
+        onUnauthenticated={rs.fn()}
+        onLogout={rs.fn()}
+      />
+    </MemoryRouter>,
+  );
+  expect(screen.queryByRole("complementary", { name: "Hana Takahashi" })).not.toBeInTheDocument();
+});
+
+test("cancels stale directory search and closes disappeared sandbox dialog", async () => {
+  const org: Org = {
+    id: "org-1",
+    kind: "standard",
+    name: "Acme Studio",
+    createdBy: "u-1",
+    createdAt: 1700000000,
+    status: "active",
+  };
+  const sandbox: Org = {
+    id: "sbx-1",
+    kind: "sandbox",
+    name: "Temp",
+    createdBy: "u-1",
+    createdAt: 1700000000,
+    expiresAt: Math.floor(Date.now() / 1000) + 86400 * 3,
+    status: "active",
+  };
+  let resolveSearch!: (val: { ok: true; data: { id: string; name: string }[] }) => void;
+  mocks.searchDirectory.mockReturnValueOnce(
+    new Promise((r) => {
+      resolveSearch = r;
+    }),
+  );
+
+  const { rerender } = render(
+    <MemoryRouter>
+      <ProfileMap
+        userId="u-1"
+        userOrgId="org-1"
+        userName="Ada"
+        keys={[]}
+        orgs={[org, sandbox]}
+        members={[]}
+        initialPalette="sumi"
+        createMap={() => makeFakeMap()}
+        onKeyCreated={rs.fn()}
+        onKeyUpdated={rs.fn()}
+        onUnauthenticated={rs.fn()}
+        onLogout={rs.fn()}
+      />
+    </MemoryRouter>,
+  );
+
+  const searchInput = screen.getByRole("searchbox", {
+    name: "Search API keys, members, or sandboxes",
+  });
+  await userEvent.type(searchInput, "Te");
+  await new Promise((r) => setTimeout(r, 220));
+  const layerGroup = screen.getByRole("group", { name: "Map layers" });
+  expect(within(layerGroup).getByRole("button", { name: /Organization/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  // Clearing search without selecting anything restores the initial API Keys layer
+  await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  await act(async () => resolveSearch({ ok: true, data: [] }));
+  expect(within(layerGroup).getByRole("button", { name: /API Keys/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(within(layerGroup).getByRole("button", { name: /Organization/ })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+
+  // Manually open Organization layer to verify sandbox disappears cleanly on rerender
+  await userEvent.click(within(layerGroup).getByRole("button", { name: /Organization/ }));
+  await userEvent.click(screen.getByRole("button", { name: /Temp/ }));
+  expect(screen.getByRole("dialog", { name: "Temp" })).toBeInTheDocument();
+
+  rerender(
+    <MemoryRouter>
+      <ProfileMap
+        userId="u-1"
+        userOrgId="org-1"
+        userName="Ada"
+        keys={[]}
+        orgs={[org]}
+        members={[]}
+        initialPalette="sumi"
+        createMap={() => makeFakeMap()}
+        onKeyCreated={rs.fn()}
+        onKeyUpdated={rs.fn()}
+        onUnauthenticated={rs.fn()}
+        onLogout={rs.fn()}
+      />
+    </MemoryRouter>,
+  );
+  expect(screen.queryByRole("dialog", { name: "Temp" })).not.toBeInTheDocument();
 });
 
 test("clickable Show inactive keys, New API key, and attached account logout dropdown work", async () => {

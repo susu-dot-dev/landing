@@ -17,6 +17,7 @@ import {
   renameKey,
   revokeKey,
 } from "@/lib/keys";
+import { formatUnixDate } from "./orgHelpers";
 
 export interface KeyDetailSheetProps {
   apiKey: ApiKey;
@@ -32,14 +33,6 @@ const STATUS_LABELS: Record<ApiKeyStatus, string> = {
   revoked: "Revoked",
   expired: "Expired",
 };
-
-function formatDate(unixSeconds: number): string {
-  return new Date(unixSeconds * 1000).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
-}
 
 export function KeyDetailSheet({
   apiKey,
@@ -241,16 +234,16 @@ export function KeyDetailSheet({
           <dl className="profile-inspector-meta">
             <div className="profile-inspector-meta-row">
               <dt>Created</dt>
-              <dd>{formatDate(apiKey.createdAt)}</dd>
+              <dd>{formatUnixDate(apiKey.createdAt)}</dd>
             </div>
             <div className="profile-inspector-meta-row">
               <dt>Expires</dt>
-              <dd>{formatDate(apiKey.expiresAt)}</dd>
+              <dd>{formatUnixDate(apiKey.expiresAt)}</dd>
             </div>
             {apiKey.revokedAt !== undefined && (
               <div className="profile-inspector-meta-row">
                 <dt>Revoked</dt>
-                <dd>{formatDate(apiKey.revokedAt)}</dd>
+                <dd>{formatUnixDate(apiKey.revokedAt)}</dd>
               </div>
             )}
           </dl>
