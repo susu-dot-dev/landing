@@ -1,3 +1,4 @@
+import type { ApprovalErrorCode } from "@/lib/approvals";
 import type { LoginErrorCode } from "@/lib/login";
 import type { ConsentErrorCode } from "@/lib/oauth";
 import type { RegisterErrorCode } from "@/lib/register";
@@ -107,3 +108,23 @@ export const OAUTH_ERROR_MESSAGES: Record<string, string> = {
 
 export const GENERIC_OAUTH_ERROR =
   "The sign-in couldn't be completed. Go back to the app and try again.";
+
+/** What a failed privileged-operation approval means to the user. */
+export const APPROVAL_ERROR_MESSAGES: Record<ApprovalErrorCode, string> = {
+  unauthenticated: "Your session ended. Sign in again to review this approval.",
+  forbidden:
+    "Administrator access is required to review this approval. Sign in with an administrator account.",
+  approval_not_found:
+    "This approval couldn't be found. It may have expired, already been decided, or belong to another administrator.",
+  approval_decided: "This approval has already been decided and can no longer be changed.",
+  invalid_approval_proof:
+    "Your passkey couldn't verify this approval. Try again with a passkey registered to this administrator account.",
+  invalid_id: "This approval link isn't valid. Check the URL and try again.",
+  unsupported:
+    "This browser doesn't support passkey verification. Open this link in an up-to-date browser on a device with a screen lock.",
+  cancelled: "Passkey verification was cancelled. Try again whenever you're ready.",
+  authenticator_failed: "Your device couldn't complete passkey verification. Please try again.",
+  unavailable: "Approvals aren't available right now. Please try again in a moment.",
+  network: "Can't reach the server. Check your connection and try again.",
+  unknown: "Something went wrong while loading or deciding this approval. Please try again.",
+};

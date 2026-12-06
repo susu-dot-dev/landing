@@ -18,7 +18,13 @@ import type { IncomingMessage, ServerResponse } from "node:http";
  *   - `invalid`: 400 `invalid_oauth_request` on `/api/oauth/request` and `/api/oauth/consent`
  *   - `agents-error`: signed in, 500 `unavailable` on `/api/agent`
  */
-export type MockScenario = "ready" | "empty" | "signed-out" | "invalid" | "agents-error";
+export type MockScenario =
+  | "ready"
+  | "empty"
+  | "signed-out"
+  | "invalid"
+  | "agents-error"
+  | "forbidden";
 
 const SCENARIOS: ReadonlySet<string> = new Set<MockScenario>([
   "ready",
@@ -26,6 +32,7 @@ const SCENARIOS: ReadonlySet<string> = new Set<MockScenario>([
   "signed-out",
   "invalid",
   "agents-error",
+  "forbidden",
 ]);
 
 function parseScenario(value: string | null | undefined): MockScenario | null {
@@ -595,6 +602,122 @@ export function mockApiMiddleware(
       sendJson(res, 200, updated);
       return;
     }
+  }
+
+  const approvalBeginMatch = /^\/api\/approval\/([^/]+)\/begin$/.exec(path);
+  if (approvalBeginMatch && method === "POST") {
+    if (scenario === "signed-out") {
+      sendJson(res, 401, { error: { code: "unauthenticated" } });
+      return;
+    }
+    if (scenario === "forbidden") {
+      sendJson(res, 403, { error: { code: "admin_required" } });
+      return;
+    }
+    const approvalId = decodeURIComponent(approvalBeginMatch[1] ?? "");
+    if (scenario === "invalid" || approvalId === "apr_demo_missing") {
+      sendJson(res, 404, { error: { code: "approval_not_found" } });
+      return;
+    }
+    if (approvalId === "apr_demo_approved") {
+      sendJson(res, 409, { error: { code: "approval_decided" } });
+      return;
+    }
+    sendJson(res, 200, {
+      publicKey: {
+        challenge: "bW9ja19hcHByb3ZhbF9jaGFsbGVuZ2VfZGVtbw",
+        rpId: "localhost",
+        timeout: 300000,
+        userVerification: "required",
+        allowCredentials: [],
+      },
+    });
+    return;
+  }
+
+  const approvalItemMatch = /^\/api\/approval\/([^/]+)$/.exec(path);
+  if (approvalItemMatch && (method === "GET" || method === "PATCH")) {
+    if (scenario === "signed-out") {
+      sendJson(res, 401, { error: { code: "unauthenticated" } });
+      return;
+    }
+    if (scenario === "forbidden") {
+      sendJson(res, 403, { error: { code: "admin_required" } });
+      return;
+    }
+    const approvalId = decodeURIComponent(approvalItemMatch[1] ?? "");
+    if (scenario === "invalid" || approvalId === "apr_demo_missing") {
+      sendJson(res, 404, { error: { code: "approval_not_found" } });
+      return;
+    }
+    const now = Math.floor(Date.now() / 1000);
+    const buildDemoApproval = (status: "pending" | "approved") => {
+      const isSealed = approvalId === "apr_demo_sealed";
+      const base = {
+        id: approvalId,
+        route: isSealed ? "POST /api/key" : "DELETE /api/user/{id}",
+        status,
+        details: isSealed
+          ? {
+              name: "Production deploy key",
+              scopes: ["sandbox:create", "sandbox:revoke", "org:read"],
+              expiresInDays: 90,
+            }
+          : {
+              userId: "0196a3f0-9c2d-7a11-b310-4c9e2f10a8b4",
+              email: "jules.moreau@acme.example",
+              org: "Acme Studio",
+            },
+        requester: {
+          credentialKind: isSealed ? "oauth_token" : "api_key",
+          credentialId: "0196a3e8-4f10-7000-8b2a-9c0011223344",
+          agentId: "0196a3e1-2200-7000-8000-0000000000ab",
+          ip: "203.0.113.7",
+          userAgent: "susu-cli/0.4.2 (darwin; arm64)",
+          country: "US",
+        },
+        ...(isSealed
+          ? {
+              publicKey: "MCowBQYDK2VwAyEAxK3m8vQ9nR2pL7tW4yZ1cB6fH0jN5sV8uE2gA9dM3kQ",
+            }
+          : {}),
+        createdAt: now - 45,
+        expiresAt: status === "approved" ? now + 300 : now + 555,
+        ...(status === "approved"
+          ? {
+              approvedAt: now - 5,
+              approver: {
+                ip: "198.51.100.9",
+                userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+                country: "US",
+              },
+            }
+          : {}),
+      };
+      return base;
+    };
+
+    if (method === "GET") {
+      sendJson(
+        res,
+        200,
+        buildDemoApproval(approvalId === "apr_demo_approved" ? "approved" : "pending"),
+      );
+      return;
+    }
+
+    void readJsonBody(req).then((body) => {
+      if (body.approved === false) {
+        sendJson(res, 200, { id: approvalId, status: "rejected" });
+        return;
+      }
+      if (body.approved === true && body.credential) {
+        sendJson(res, 200, buildDemoApproval("approved"));
+        return;
+      }
+      sendJson(res, 400, { error: { code: "invalid_decision" } });
+    });
+    return;
   }
 
   if (path === "/api/pre-register" && method === "POST") {
