@@ -1,4 +1,13 @@
 import { apiUrl } from "./api";
+import {
+  classifyAssertionError,
+  type LoginCredentialsApi,
+  type LoginWebAuthnStatics,
+  resolveAssertionApi,
+  runPasskeyAssertion,
+} from "./webauthn";
+
+export { classifyAssertionError, type LoginCredentialsApi, type LoginWebAuthnStatics };
 
 /**
  * Client for authsu's passkey login and logout (see authsu docs/login_design.md).
@@ -35,43 +44,11 @@ export function classifyLoginError(status: number, code: string | undefined): Lo
   return "unknown";
 }
 
-/** Maps a failure from navigator.credentials.get to a UI category. */
-export function classifyAssertionError(error: unknown): LoginErrorCode {
-  const name = (error as { name?: unknown } | null)?.name;
-  // NotAllowedError covers cancel, timeout and "no passkey"; browsers do not tell them apart.
-  if (name === "NotAllowedError" || name === "AbortError") return "cancelled";
-  return "authenticator_failed";
-}
-
-type RequestOptionsJSON = Parameters<typeof PublicKeyCredential.parseRequestOptionsFromJSON>[0];
-
-/** The WebAuthn surface login needs; injectable so tests need no browser. */
-export type LoginCredentialsApi = {
-  get(options: { publicKey: PublicKeyCredentialRequestOptions }): Promise<Credential | null>;
-};
-
-/** The slice of the PublicKeyCredential statics login relies on. */
-export type LoginWebAuthnStatics = {
-  parseRequestOptionsFromJSON(options: RequestOptionsJSON): PublicKeyCredentialRequestOptions;
-};
-
 export type LoginDeps = {
   fetchFn?: typeof fetch;
   credentials?: LoginCredentialsApi;
   statics?: LoginWebAuthnStatics;
 };
-
-const isRequestOptions = (body: unknown): body is { publicKey: RequestOptionsJSON } => {
-  const publicKey = (body as { publicKey?: unknown } | null | undefined)?.publicKey;
-  return typeof publicKey === "object" && publicKey !== null;
-};
-
-const isPublicKeyCredential = (
-  credential: Credential | null,
-): credential is PublicKeyCredential & { toJSON(): unknown } =>
-  credential !== null &&
-  credential.type === "public-key" &&
-  typeof (credential as { toJSON?: unknown }).toJSON === "function";
 
 type JsonResult =
   | { kind: "ok"; body: unknown }
@@ -120,30 +97,17 @@ const toFailure = (result: Exclude<JsonResult, { kind: "ok" }>): LoginResult => 
  */
 export async function login(deps: LoginDeps = {}): Promise<LoginResult> {
   const fetchFn = deps.fetchFn ?? ((...args) => fetch(...args));
-  const credentials = deps.credentials ?? globalThis.navigator?.credentials;
-  const statics = deps.statics ?? globalThis.PublicKeyCredential;
-  if (
-    typeof credentials?.get !== "function" ||
-    typeof statics?.parseRequestOptionsFromJSON !== "function"
-  ) {
-    return { ok: false, code: "unsupported" };
-  }
+  const api = resolveAssertionApi(deps);
+  if (!api) return { ok: false, code: "unsupported" };
 
   const begin = await post(fetchFn, "/api/login/begin");
   if (begin.kind !== "ok") return toFailure(begin);
-  if (!isRequestOptions(begin.body)) return { ok: false, code: "unknown" };
 
-  let credential: Credential | null;
-  try {
-    const publicKey = statics.parseRequestOptionsFromJSON(begin.body.publicKey);
-    credential = await credentials.get({ publicKey });
-  } catch (error) {
-    return { ok: false, code: classifyAssertionError(error) };
-  }
-  if (!isPublicKeyCredential(credential)) return { ok: false, code: "authenticator_failed" };
+  const assertion = await runPasskeyAssertion(begin.body, api);
+  if (!assertion.ok) return assertion;
 
   // Posted unmodified: the server accepts toJSON() output as-is.
-  const finish = await post(fetchFn, "/api/login/finish", credential.toJSON());
+  const finish = await post(fetchFn, "/api/login/finish", assertion.credential);
   if (finish.kind !== "ok") return toFailure(finish);
   return { ok: true };
 }

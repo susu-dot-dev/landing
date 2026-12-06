@@ -1,4 +1,5 @@
 import { apiUrl } from "./api";
+import { isPublicKeyCredential } from "./webauthn";
 
 /**
  * Client for authsu's passkey registration (see authsu docs/registration_design.md
@@ -343,13 +344,6 @@ const isCreationOptions = (body: unknown): body is { publicKey: CreationOptionsJ
   const publicKey = (body as { publicKey?: unknown } | null | undefined)?.publicKey;
   return typeof publicKey === "object" && publicKey !== null;
 };
-
-const isPublicKeyCredential = (
-  credential: Credential | null,
-): credential is PublicKeyCredential & { toJSON(): unknown } =>
-  credential !== null &&
-  credential.type === "public-key" &&
-  typeof (credential as { toJSON?: unknown }).toJSON === "function";
 
 const isFinishBody = (body: unknown): body is { userId: string; role: string } => {
   const value = body as { userId?: unknown; role?: unknown } | null | undefined;
