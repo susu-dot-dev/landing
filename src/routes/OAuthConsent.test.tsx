@@ -306,12 +306,13 @@ test("create new agent with custom unified permissions including advanced sectio
   await userEvent.click(screen.getByRole("button", { name: "Read-only" }));
   await userEvent.click(screen.getByRole("button", { name: "Custom" }));
 
-  // Uncheck Read via MCP, check Edit pages, and check an advanced permission
+  // Uncheck Read via MCP, check Edit pages, and check advanced + admin permissions
   await userEvent.click(screen.getByLabelText(/Read via MCP/));
   await userEvent.click(screen.getByLabelText(/Edit pages/));
   await userEvent.click(screen.getByText("Advanced account access"));
   await userEvent.click(screen.getByLabelText(/Revoke members/));
-  expect(screen.getByText("1 selected")).toBeInTheDocument();
+  await userEvent.click(screen.getByLabelText(/Revoke invitations/));
+  expect(screen.getByText("2 selected")).toBeInTheDocument();
 
   await userEvent.click(screen.getByRole("button", { name: "Approve" }));
   await waitFor(() => expect(assign).toHaveBeenCalledWith(REDIRECT));
@@ -319,7 +320,7 @@ test("create new agent with custom unified permissions including advanced sectio
     new: {
       name: "Custom Bot",
       profile: { sprite: expect.stringMatching(/^(courier|blazer|cape|coat|nehru|sari)$/) },
-      scopes: ["agent:read", "org:read", "directory:read", "member:revoke"],
+      scopes: ["agent:read", "org:read", "directory:read", "member:revoke", "invitation:revoke"],
       appScopes: ["pages:read", "pages:write"],
     },
   });

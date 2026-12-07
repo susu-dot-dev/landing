@@ -1,6 +1,6 @@
 import type { SootVariant } from "@/components/landing/InkStage";
 import { apiUrl } from "./api";
-import { USER_KEY_SCOPES, type UserKeyScope } from "./keys";
+import { ADMIN_KEY_SCOPES, USER_KEY_SCOPES, type UserKeyScope } from "./keys";
 
 /**
  * Client for authsu's agent endpoints (`/api/agent`) and unified permission metadata for the
@@ -57,7 +57,8 @@ export function isSootVariant(value: unknown): value is SootVariant {
 }
 
 /**
- * All non-admin authsu scopes (`internal/scope/scope.go`, every scope with `admin: false`).
+ * All authsu scopes (`internal/scope/scope.go`), including admin-only scopes (the role gates
+ * admin endpoints at request time).
  */
 export const AGENT_SCOPES: readonly UserKeyScope[] = [
   ...USER_KEY_SCOPES,
@@ -66,6 +67,7 @@ export const AGENT_SCOPES: readonly UserKeyScope[] = [
     label: "Revoke members",
     description: "Revoke accounts belonging to an organization you administer.",
   },
+  ...ADMIN_KEY_SCOPES,
 ];
 
 /**
@@ -157,6 +159,12 @@ const SHORT_LABELS: Readonly<Record<string, string>> = {
   "key:revoke": "Revoke API keys",
   "grant:read": "Read grants",
   "grant:revoke": "Revoke grants",
+  "invitation:read": "Read invitations",
+  "invitation:create": "Create invitations",
+  "invitation:update": "Update invitations",
+  "invitation:revoke": "Revoke invitations",
+  "user:read": "Read users",
+  "user:revoke": "Revoke users",
   profile: "Profile info",
   email: "Email address",
 };
