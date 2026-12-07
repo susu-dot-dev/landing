@@ -66,7 +66,16 @@ test("sprite and unified permission catalogs contain the expected defaults", () 
   const authIds = new Set(AGENT_SCOPES.map((s) => s.id));
   expect(authIds.has("member:revoke")).toBe(true);
   expect(authIds.has("directory:read")).toBe(true);
-  expect(authIds.has("user:read")).toBe(false);
+  for (const adminScope of [
+    "invitation:read",
+    "invitation:create",
+    "invitation:update",
+    "invitation:revoke",
+    "user:read",
+    "user:revoke",
+  ]) {
+    expect(authIds.has(adminScope)).toBe(true);
+  }
 
   expect(APP_SCOPES.map((s) => s.id)).toEqual([
     "pages:read",
@@ -87,8 +96,16 @@ test("sprite and unified permission catalogs contain the expected defaults", () 
 });
 
 test("permission helpers partition, combine, label, and diff permissions", () => {
-  expect(splitAgentPermissions(["pages:read", "sandbox:create", "mcp:write", "unknown"])).toEqual({
-    scopes: ["sandbox:create"],
+  expect(
+    splitAgentPermissions([
+      "pages:read",
+      "sandbox:create",
+      "invitation:revoke",
+      "mcp:write",
+      "unknown",
+    ]),
+  ).toEqual({
+    scopes: ["sandbox:create", "invitation:revoke"],
     appScopes: ["pages:read", "mcp:write"],
   });
 
@@ -120,9 +137,22 @@ test("permission helpers partition, combine, label, and diff permissions", () =>
   expect(resolveStandardPermissions(["key:create", "member:revoke", "grant:revoke"])).not.toContain(
     "member:revoke",
   );
-  expect(resolveStandardPermissions(["key:create", "member:revoke", "grant:revoke"])).not.toContain(
-    "grant:revoke",
-  );
+  expect(
+    resolveStandardPermissions([
+      "key:create",
+      "member:revoke",
+      "grant:revoke",
+      "invitation:revoke",
+    ]),
+  ).not.toContain("grant:revoke");
+  expect(
+    resolveStandardPermissions([
+      "key:create",
+      "member:revoke",
+      "grant:revoke",
+      "invitation:revoke",
+    ]),
+  ).not.toContain("invitation:revoke");
 });
 
 test("isValidAgentName enforces 1..256 chars and rejects control characters", () => {
