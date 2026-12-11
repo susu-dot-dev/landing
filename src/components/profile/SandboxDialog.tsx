@@ -10,6 +10,7 @@ import {
 } from "react";
 import { sootSrc, sootSrcSet } from "@/components/landing/InkStage";
 import type { PaletteKey } from "@/components/landing/types";
+import { runWithApproval } from "@/lib/approvals";
 import {
   createSandbox,
   deleteSandbox,
@@ -18,6 +19,7 @@ import {
   type Org,
   renameOrg,
 } from "@/lib/orgs";
+import { profileActionErrorMessage } from "@/lib/passkeyMessages";
 import { formatSandboxTimeLeft, formatUnixDate } from "./orgHelpers";
 
 export type SandboxDialogMode = { kind: "create" } | { kind: "detail"; org: Org };
@@ -118,14 +120,14 @@ export function SandboxDialog({
     setWaiting(true);
     setError("");
 
-    const result = await request();
+    const result = await runWithApproval(request);
     inFlightRef.current = false;
     if (!mountedRef.current) return;
     setWaiting(false);
 
     if (!result.ok) {
       if (result.code === "unauthenticated") onUnauthenticated?.();
-      setError(ORG_ERROR_MESSAGES[result.code]);
+      setError(profileActionErrorMessage(result.code, ORG_ERROR_MESSAGES));
       return;
     }
 

@@ -274,6 +274,17 @@ describe("createKey", () => {
       ok: false,
       code: "network",
     });
+    expect(
+      await createKey(
+        { name: "Test" },
+        fetcher(json(403, { error: { code: "approval_needed", data: { approvalId: "apr_k1" } } }))
+          .fetchFn,
+      ),
+    ).toEqual({
+      ok: false,
+      code: "approval_needed",
+      approvalId: "apr_k1",
+    });
 
     rs.stubGlobal("fetch", async () => json(201, { ...sampleKey(), token: "tok" }));
     expect((await createKey({ name: "Global" })).ok).toBe(true);

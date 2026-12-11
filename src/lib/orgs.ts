@@ -1,4 +1,5 @@
 import { apiUrl } from "./api";
+import { extractApprovalNeededId } from "./approvals";
 
 /**
  * Client for authsu's organization, member, and directory endpoints (`/api/org`, `/api/member`).
@@ -39,6 +40,7 @@ export interface DirectoryMember {
 
 export type OrgErrorCode =
   | "unauthenticated"
+  | "approval_needed"
   | "org_not_found"
   | "member_not_found"
   | "org_admin_required"
@@ -59,6 +61,7 @@ export type OrgErrorCode =
 
 export const ORG_ERROR_MESSAGES: Record<OrgErrorCode, string> = {
   unauthenticated: "Your session ended. Sign in again to view your organization.",
+  approval_needed: "Passkey approval is required to complete this action.",
   org_not_found: "That organization could not be found.",
   member_not_found: "That member could not be found.",
   org_admin_required: "You need organization administrator permission for that action.",
@@ -79,7 +82,9 @@ export const ORG_ERROR_MESSAGES: Record<OrgErrorCode, string> = {
   unknown: "Something went wrong. Please try again.",
 };
 
-export type OrgResult<T> = { ok: true; data: T } | { ok: false; code: OrgErrorCode };
+export type OrgResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; code: OrgErrorCode; approvalId?: string };
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional check for ASCII control chars
 const ASCII_CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
@@ -128,7 +133,15 @@ function extractErrorCode(body: unknown): string | undefined {
   return typeof body.code === "string" ? body.code : undefined;
 }
 
-type JsonResult = { kind: "ok"; body: unknown } | { kind: "error"; code: OrgErrorCode };
+type JsonResult =
+  | { kind: "ok"; body: unknown }
+  | { kind: "error"; code: OrgErrorCode; approvalId?: string };
+
+function toOrgFailure<T>(result: Extract<JsonResult, { kind: "error" }>): OrgResult<T> {
+  return result.approvalId !== undefined
+    ? { ok: false, code: result.code, approvalId: result.approvalId }
+    : { ok: false, code: result.code };
+}
 
 async function requestJson(
   fetchFn: typeof fetch,
@@ -160,6 +173,10 @@ async function requestJson(
   }
 
   if (response.ok) return { kind: "ok", body };
+  const approvalId = extractApprovalNeededId(response.status, body);
+  if (approvalId !== undefined) {
+    return { kind: "error", code: "approval_needed", approvalId };
+  }
   return {
     kind: "error",
     code: classifyOrgError(response.status, extractErrorCode(body)),
@@ -178,7 +195,7 @@ export async function listOrgs(
   const path = query ? `/api/org?${query}` : "/api/org";
 
   const result = await requestJson(fetchFn, path, { method: "GET" });
-  if (result.kind === "error") return { ok: false, code: result.code };
+  if (result.kind === "error") return toOrgFailure(result);
 
   const body = result.body;
   if (!isObject(body) || !Array.isArray(body.orgs)) {
@@ -200,7 +217,7 @@ export async function createSandbox(
     method: "POST",
     body: { name: name.trim() },
   });
-  if (result.kind === "error") return { ok: false, code: result.code };
+  if (result.kind === "error") return toOrgFailure(result);
 
   const body = result.body;
   if (!isObject(body) || typeof body.id !== "string") {
@@ -219,7 +236,7 @@ export async function renameOrg(
     method: "PATCH",
     body: { name: name.trim() },
   });
-  if (result.kind === "error") return { ok: false, code: result.code };
+  if (result.kind === "error") return toOrgFailure(result);
 
   const body = result.body;
   if (!isObject(body) || typeof body.id !== "string") {
@@ -236,7 +253,7 @@ export async function deleteSandbox(
   const result = await requestJson(fetchFn, `/api/org/${encodeURIComponent(id)}`, {
     method: "DELETE",
   });
-  if (result.kind === "error") return { ok: false, code: result.code };
+  if (result.kind === "error") return toOrgFailure(result);
 
   const body = result.body;
   if (!isObject(body) || typeof body.id !== "string") {
@@ -259,7 +276,7 @@ export async function listMembers(
   const path = query ? `${base}?${query}` : base;
 
   const result = await requestJson(fetchFn, path, { method: "GET" });
-  if (result.kind === "error") return { ok: false, code: result.code };
+  if (result.kind === "error") return toOrgFailure(result);
 
   const body = result.body;
   if (!isObject(body) || !Array.isArray(body.members)) {
@@ -284,7 +301,7 @@ export async function searchDirectory(
     method: "POST",
     body: { query },
   });
-  if (result.kind === "error") return { ok: false, code: result.code };
+  if (result.kind === "error") return toOrgFailure(result);
 
   const body = result.body;
   if (!isObject(body) || !Array.isArray(body.members)) {
@@ -303,7 +320,7 @@ export async function setMemberAdmin(
     method: "PATCH",
     body: { admin },
   });
-  if (result.kind === "error") return { ok: false, code: result.code };
+  if (result.kind === "error") return toOrgFailure(result);
 
   const body = result.body;
   if (!isObject(body) || typeof body.id !== "string") {
@@ -320,7 +337,7 @@ export async function revokeMember(
   const result = await requestJson(fetchFn, `/api/member/${encodeURIComponent(memberId)}`, {
     method: "DELETE",
   });
-  if (result.kind === "error") return { ok: false, code: result.code };
+  if (result.kind === "error") return toOrgFailure(result);
 
   const body = result.body;
   if (!isObject(body) || typeof body.id !== "string") {

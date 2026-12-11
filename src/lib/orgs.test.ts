@@ -179,6 +179,21 @@ test("listMembers, searchDirectory, setMemberAdmin, and revokeMember handle all 
     ok: false,
     code: "org_last_admin",
   });
+  expect(
+    await setMemberAdmin(
+      "u-2",
+      false,
+      rs
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          jsonResponse({ error: { code: "approval_needed", data: { approvalId: "apr_o1" } } }, 403),
+        ),
+    ),
+  ).toEqual({
+    ok: false,
+    code: "approval_needed",
+    approvalId: "apr_o1",
+  });
 
   expect(await revokeMember("u-2", fetchFn)).toEqual({
     ok: true,

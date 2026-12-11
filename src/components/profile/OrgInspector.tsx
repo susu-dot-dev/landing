@@ -1,15 +1,18 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { sootSrc, sootSrcSet } from "@/components/landing/InkStage";
 import type { PaletteKey } from "@/components/landing/types";
+import { runWithApproval } from "@/lib/approvals";
 import {
   isValidOrgName,
   ORG_ERROR_MESSAGES,
   type Org,
   type OrgMember,
+  type OrgResult,
   renameOrg,
   revokeMember,
   setMemberAdmin,
 } from "@/lib/orgs";
+import { profileActionErrorMessage } from "@/lib/passkeyMessages";
 import { formatUnixDate, memberDisplayName, sootVariantForMember } from "./orgHelpers";
 
 export type OrgInspectorMode =
@@ -87,21 +90,21 @@ export function OrgInspector({
   }, [onClose]);
 
   const runGuarded = async <T extends Org | OrgMember>(
-    request: () => ReturnType<typeof renameOrg> | ReturnType<typeof setMemberAdmin>,
+    request: () => Promise<OrgResult<T>>,
     onSuccess: (data: T) => void,
   ) => {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     setWaiting(true);
     setError("");
-    const result = await request();
+    const result = await runWithApproval(request);
     inFlightRef.current = false;
     if (!mountedRef.current) return;
     setWaiting(false);
 
     if (!result.ok) {
       if (result.code === "unauthenticated") onUnauthenticated();
-      setError(ORG_ERROR_MESSAGES[result.code]);
+      setError(profileActionErrorMessage(result.code, ORG_ERROR_MESSAGES));
       return;
     }
 

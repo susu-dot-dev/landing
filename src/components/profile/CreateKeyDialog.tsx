@@ -12,6 +12,7 @@ import {
 } from "react";
 import type { PaletteKey } from "@/canvas/types";
 import { type SootVariant, sootSrc, sootSrcSet } from "@/components/landing/InkStage";
+import { runWithApproval } from "@/lib/approvals";
 import {
   ADMIN_KEY_SCOPES,
   type CreatedApiKey,
@@ -25,6 +26,7 @@ import {
   type KeyScopePresetId,
   USER_KEY_SCOPES,
 } from "@/lib/keys";
+import { profileActionErrorMessage } from "@/lib/passkeyMessages";
 
 export interface CreateKeyDialogProps {
   open: boolean;
@@ -174,11 +176,13 @@ export function CreateKeyDialog({
     setStatus({ kind: "waiting" });
 
     const scopes = activePreset ? [...activePreset.scopes] : selectedScopes;
-    const result = await createKey({
-      name: name.trim(),
-      scopes,
-      lifetimeDays,
-    });
+    const result = await runWithApproval(() =>
+      createKey({
+        name: name.trim(),
+        scopes,
+        lifetimeDays,
+      }),
+    );
 
     inFlightRef.current = false;
     if (!mountedRef.current) return;
@@ -187,7 +191,10 @@ export function CreateKeyDialog({
       if (result.code === "unauthenticated") {
         onUnauthenticatedRef.current?.();
       }
-      setStatus({ kind: "error", message: KEY_ERROR_MESSAGES[result.code] });
+      setStatus({
+        kind: "error",
+        message: profileActionErrorMessage(result.code, KEY_ERROR_MESSAGES),
+      });
       return;
     }
 

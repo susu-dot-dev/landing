@@ -40,7 +40,7 @@ import { APPROVAL_ERROR_MESSAGES } from "@/lib/passkeyMessages";
 /**
  * Privileged-operation approval screen (`/approve/:approvalId`).
  *
- * Focuses the administrator on the concrete server-stored action (`GET /api/approval/{id}`):
+ * Focuses the account owner on the concrete server-stored action (`GET /api/approval/{id}`):
  * the operation itself is the headline, its exact route and parameters are the single focal
  * card, and requester provenance sits directly beneath as a scannable strip so unexpected
  * origins stand out without visual bloat.
@@ -287,7 +287,7 @@ export function Approve() {
                   : "Approve action";
 
   const sheetDescription = signedOut
-    ? "Administrator passkey required."
+    ? "Passkey sign-in required."
     : state.kind === "ready" || state.kind === "working"
       ? describeApprovalRequest(state.approval)
       : undefined;

@@ -2,11 +2,14 @@ import { afterEach, describe, expect, rs, test } from "@rstest/core";
 import {
   approveApproval,
   classifyApprovalError,
+  extractApprovalNeededId,
   fetchApproval,
   parseApproval,
   rejectApproval,
+  runWithApproval,
 } from "./approvals";
 import type { LoginCredentialsApi } from "./login";
+import { APPROVAL_ERROR_MESSAGES, profileActionErrorMessage } from "./passkeyMessages";
 
 const json = (status: number, body?: unknown) => new Response(JSON.stringify(body), { status });
 
@@ -39,6 +42,8 @@ const VALID_PENDING = {
   id: "apr_1",
   route: "DELETE /api/user/{id}",
   status: "pending",
+  level: "platform_admin",
+  target: { kind: "platform" },
   details: { userId: "u_1" },
   requester: {
     credentialKind: "api_key",
@@ -99,6 +104,8 @@ describe("parseApproval", () => {
       id: "apr_2",
       route: "POST /api/invitation",
       status: "pending",
+      level: "platform_admin",
+      target: { kind: "platform", id: "" },
       details: {},
       requester: {
         credentialKind: "session",
@@ -117,6 +124,8 @@ describe("parseApproval", () => {
       id: "apr_2",
       route: "POST /api/invitation",
       status: "pending",
+      level: "platform_admin",
+      target: { kind: "platform" },
       details: {},
       requester: {
         credentialKind: "session",
@@ -140,6 +149,111 @@ describe("parseApproval", () => {
     expect(
       parseApproval({ ...VALID_PENDING, requester: { credentialKind: "api_key" } }),
     ).toBeNull();
+    expect(parseApproval({ ...VALID_PENDING, level: "root" })).toBeNull();
+    expect(parseApproval({ ...VALID_PENDING, target: null })).toBeNull();
+    expect(parseApproval({ ...VALID_PENDING, target: { kind: "unknown" } })).toBeNull();
+    expect(parseApproval({ ...VALID_PENDING, target: { kind: "none", id: "extra" } })).toBeNull();
+    expect(parseApproval({ ...VALID_PENDING, target: { kind: "org" } })).toBeNull();
+    expect(parseApproval({ ...VALID_PENDING, target: { kind: "org", id: "org_1" } })).toEqual({
+      ...VALID_PENDING,
+      target: { kind: "org", id: "org_1" },
+    });
+  });
+});
+
+describe("extractApprovalNeededId", () => {
+  test("extracts approvalId only for 403 approval_needed payloads", () => {
+    expect(
+      extractApprovalNeededId(403, {
+        error: { code: "approval_needed", data: { approvalId: "apr_9" } },
+      }),
+    ).toBe("apr_9");
+    expect(
+      extractApprovalNeededId(400, {
+        error: { code: "approval_needed", data: { approvalId: "apr_9" } },
+      }),
+    ).toBeUndefined();
+    expect(
+      extractApprovalNeededId(403, { error: { code: "forbidden", data: { approvalId: "apr_9" } } }),
+    ).toBeUndefined();
+    expect(
+      extractApprovalNeededId(403, { error: { code: "approval_needed", data: {} } }),
+    ).toBeUndefined();
+  });
+});
+
+describe("runWithApproval", () => {
+  test("passes through immediate success and non-approval errors", async () => {
+    expect(await runWithApproval(async () => ({ ok: true as const, data: "done" }))).toEqual({
+      ok: true,
+      data: "done",
+    });
+    expect(
+      await runWithApproval(async () => ({ ok: false as const, code: "key_not_found" as const })),
+    ).toEqual({
+      ok: false,
+      code: "key_not_found",
+    });
+  });
+
+  test("approves inline and retries once on approval_needed", async () => {
+    const { fetchFn } = fetcher([
+      json(200, { publicKey: { challenge: "c" } }),
+      json(200, VALID_APPROVED),
+    ]);
+    let calls = 0;
+    const result = await runWithApproval(
+      async () => {
+        calls += 1;
+        if (calls === 1) {
+          return { ok: false as const, code: "approval_needed" as const, approvalId: "apr_1" };
+        }
+        return { ok: true as const, data: "created" };
+      },
+      { fetchFn, credentials: credentials(), statics },
+    );
+    expect(result).toEqual({ ok: true, data: "created" });
+    expect(calls).toBe(2);
+  });
+
+  test("returns approval error when inline passkey approval fails, and returns retry failure", async () => {
+    const failedApproval = await runWithApproval(
+      async () => ({ ok: false as const, code: "approval_needed" as const, approvalId: "apr_1" }),
+      {
+        fetchFn: fetcher([json(409, { error: { code: "approval_decided" } })]).fetchFn,
+        credentials: credentials(),
+        statics,
+      },
+    );
+    expect(failedApproval).toEqual({ ok: false, code: "approval_decided" });
+
+    const { fetchFn } = fetcher([
+      json(200, { publicKey: { challenge: "c" } }),
+      json(200, VALID_APPROVED),
+    ]);
+    let calls = 0;
+    const retryFailed = await runWithApproval(
+      async () => {
+        calls += 1;
+        if (calls === 1) {
+          return { ok: false as const, code: "approval_needed" as const, approvalId: "apr_1" };
+        }
+        return { ok: false as const, code: "unavailable" as const };
+      },
+      { fetchFn, credentials: credentials(), statics },
+    );
+    expect(retryFailed).toEqual({ ok: false, code: "unavailable" });
+  });
+});
+
+describe("profileActionErrorMessage", () => {
+  test("returns domain message when present and falls back to APPROVAL_ERROR_MESSAGES", () => {
+    const domain: Record<"unauthenticated" | "other", string> = {
+      unauthenticated: "Domain unauth",
+      other: "Domain other",
+    };
+    expect(profileActionErrorMessage("other", domain)).toBe("Domain other");
+    expect(profileActionErrorMessage("cancelled", domain)).toBe(APPROVAL_ERROR_MESSAGES.cancelled);
   });
 });
 

@@ -2,6 +2,7 @@ import { Fragment } from "react";
 import type { Approval } from "@/lib/approvals";
 import {
   describeApprovalRoute,
+  formatApprovalLevel,
   formatDetailKey,
   formatDetailValue,
   isDestructiveRoute,
@@ -28,6 +29,7 @@ export function ApprovalSummaryCard({
   urgent: boolean;
 }) {
   const actionTitle = describeApprovalRoute(approval.route);
+  const levelLabel = formatApprovalLevel(approval.level);
   const detailEntries = Object.entries(approval.details);
   const destructive = approval.status === "pending" && isDestructiveRoute(approval.route);
 
@@ -50,6 +52,11 @@ export function ApprovalSummaryCard({
           >
             {approval.route}
           </code>
+          {levelLabel && (
+            <span className="approval-level-badge" data-level={approval.level}>
+              {levelLabel}
+            </span>
+          )}
           {remaining && (
             <span
               className="approval-timer"

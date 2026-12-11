@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { runWithApproval } from "@/lib/approvals";
 import {
   type ApiKey,
   type ApiKeyStatus,
@@ -17,6 +18,7 @@ import {
   renameKey,
   revokeKey,
 } from "@/lib/keys";
+import { profileActionErrorMessage } from "@/lib/passkeyMessages";
 import { formatUnixDate } from "./orgHelpers";
 
 export interface KeyDetailSheetProps {
@@ -136,7 +138,7 @@ export function KeyDetailSheet({
     setWaiting(true);
     setError("");
 
-    const result = await renameKey(apiKey.id, draftName.trim());
+    const result = await runWithApproval(() => renameKey(apiKey.id, draftName.trim()));
 
     inFlightRef.current = false;
     if (!mountedRef.current) return;
@@ -146,7 +148,7 @@ export function KeyDetailSheet({
       if (result.code === "unauthenticated") {
         onUnauthenticatedRef.current?.();
       }
-      setError(KEY_ERROR_MESSAGES[result.code]);
+      setError(profileActionErrorMessage(result.code, KEY_ERROR_MESSAGES));
       return;
     }
 
@@ -171,7 +173,7 @@ export function KeyDetailSheet({
     setWaiting(true);
     setError("");
 
-    const result = await revokeKey(apiKey.id);
+    const result = await runWithApproval(() => revokeKey(apiKey.id));
 
     inFlightRef.current = false;
     if (!mountedRef.current) return;
@@ -181,7 +183,7 @@ export function KeyDetailSheet({
       if (result.code === "unauthenticated") {
         onUnauthenticatedRef.current?.();
       }
-      setError(KEY_ERROR_MESSAGES[result.code]);
+      setError(profileActionErrorMessage(result.code, KEY_ERROR_MESSAGES));
       return;
     }
 

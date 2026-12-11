@@ -1,5 +1,6 @@
 import { type AgentProfile, isSootVariant } from "./agentPermissions";
 import { apiUrl } from "./api";
+import { extractApprovalNeededId } from "./approvals";
 
 export * from "./agentPermissions";
 
@@ -41,6 +42,7 @@ export function matchesAgentQuery(
 
 export type AgentErrorCode =
   | "unauthenticated"
+  | "approval_needed"
   | "agent_not_found"
   | "agent_limit_reached"
   | "agent_revoked"
@@ -52,6 +54,7 @@ export type AgentErrorCode =
 
 export const AGENT_ERROR_MESSAGES: Record<AgentErrorCode, string> = {
   unauthenticated: "Your session ended. Sign in again to manage agents.",
+  approval_needed: "Passkey approval is required to complete this action.",
   agent_not_found: "That agent could not be found.",
   agent_limit_reached: "You've reached the agent limit. Delete an unused agent and try again.",
   agent_revoked: "This agent has been deleted and can no longer be changed.",
@@ -62,7 +65,9 @@ export const AGENT_ERROR_MESSAGES: Record<AgentErrorCode, string> = {
   unknown: "Something went wrong. Please try again.",
 };
 
-export type AgentResult<T> = { ok: true; data: T } | { ok: false; code: AgentErrorCode };
+export type AgentResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; code: AgentErrorCode; approvalId?: string };
 
 export interface CreatedAgentKey {
   id: string;
@@ -181,7 +186,15 @@ function parseCreatedAgentKey(value: unknown): CreatedAgentKey | null {
   return { id, token, scopes, expiresAt };
 }
 
-type JsonResult = { kind: "ok"; body: unknown } | { kind: "error"; code: AgentErrorCode };
+type JsonResult =
+  | { kind: "ok"; body: unknown }
+  | { kind: "error"; code: AgentErrorCode; approvalId?: string };
+
+function toAgentFailure<T>(result: Extract<JsonResult, { kind: "error" }>): AgentResult<T> {
+  return result.approvalId !== undefined
+    ? { ok: false, code: result.code, approvalId: result.approvalId }
+    : { ok: false, code: result.code };
+}
 
 async function requestJson(
   fetchFn: typeof fetch,
@@ -191,7 +204,7 @@ async function requestJson(
   let response: Response;
   try {
     const headers: Record<string, string> = { Accept: "application/json" };
-    if (init.body !== undefined) {
+    if (init.method !== "GET" || init.body !== undefined) {
       headers["Content-Type"] = "application/json";
     }
     response = await fetchFn(apiUrl(path), {
@@ -213,6 +226,10 @@ async function requestJson(
   }
 
   if (response.ok) return { kind: "ok", body };
+  const approvalId = extractApprovalNeededId(response.status, body);
+  if (approvalId !== undefined) {
+    return { kind: "error", code: "approval_needed", approvalId };
+  }
   return {
     kind: "error",
     code: classifyAgentError(response.status, extractErrorCode(body)),
@@ -236,7 +253,7 @@ export async function listAgents(
   const path = query ? `/api/agent?${query}` : "/api/agent";
 
   const result = await requestJson(fetchFn, path, { method: "GET" });
-  if (result.kind === "error") return { ok: false, code: result.code };
+  if (result.kind === "error") return toAgentFailure(result);
 
   const body = result.body;
   if (!isObject(body) || !Array.isArray(body.agents)) {
@@ -285,7 +302,7 @@ export async function createAgent(
   if (input.sandboxId !== undefined) payload.sandboxId = input.sandboxId;
 
   const result = await requestJson(fetchFn, "/api/agent", { method: "POST", body: payload });
-  if (result.kind === "error") return { ok: false, code: result.code };
+  if (result.kind === "error") return toAgentFailure(result);
 
   const body = result.body;
   if (!isObject(body)) return { ok: false, code: "unknown" };
@@ -305,7 +322,7 @@ export async function renameAgent(
     method: "PATCH",
     body: { name: name.trim() },
   });
-  if (result.kind === "error") return { ok: false, code: result.code };
+  if (result.kind === "error") return toAgentFailure(result);
 
   const agent = parseAgent(result.body);
   if (!agent) return { ok: false, code: "unknown" };
@@ -320,7 +337,7 @@ export async function revokeAgent(
   const result = await requestJson(fetchFn, `/api/agent/${encodeURIComponent(id)}`, {
     method: "DELETE",
   });
-  if (result.kind === "error") return { ok: false, code: result.code };
+  if (result.kind === "error") return toAgentFailure(result);
 
   const agent = parseAgent(result.body);
   if (!agent) return { ok: false, code: "unknown" };

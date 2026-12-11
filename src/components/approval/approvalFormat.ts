@@ -1,4 +1,4 @@
-import type { Approval, ApprovalRequester } from "@/lib/approvals";
+import type { Approval, ApprovalLevel, ApprovalRequester } from "@/lib/approvals";
 
 type RouteCopy = {
   heading: string;
@@ -18,6 +18,11 @@ const ROUTE_COPY: Record<string, RouteCopy> = {
     title: "Create invitation",
     verbPhrase: "create an invitation",
   },
+  "PATCH /api/invitation/{id}": {
+    heading: "Approve invitation change",
+    title: "Update invitation",
+    verbPhrase: "update an invitation",
+  },
   "DELETE /api/invitation/{id}": {
     heading: "Approve revocation",
     title: "Revoke invitation",
@@ -33,20 +38,70 @@ const ROUTE_COPY: Record<string, RouteCopy> = {
     title: "Revoke organization member",
     verbPhrase: "remove an organization member",
   },
+  "PATCH /api/admin/member/{id}": {
+    heading: "Approve role change",
+    title: "Update member role",
+    verbPhrase: "change a member's role",
+  },
+  "DELETE /api/admin/member/{id}": {
+    heading: "Approve removal",
+    title: "Revoke organization member",
+    verbPhrase: "remove an organization member",
+  },
   "POST /api/key": {
     heading: "Approve API key",
     title: "Create API key",
     verbPhrase: "create an API key",
+  },
+  "PATCH /api/key/{id}": {
+    heading: "Approve API key rename",
+    title: "Rename API key",
+    verbPhrase: "rename an API key",
   },
   "DELETE /api/key/{id}": {
     heading: "Approve revocation",
     title: "Revoke API key",
     verbPhrase: "revoke an API key",
   },
+  "POST /api/agent": {
+    heading: "Approve agent",
+    title: "Create agent",
+    verbPhrase: "create an agent",
+  },
+  "PATCH /api/agent/{id}": {
+    heading: "Approve agent rename",
+    title: "Rename agent",
+    verbPhrase: "rename an agent",
+  },
+  "DELETE /api/agent/{id}": {
+    heading: "Approve revocation",
+    title: "Revoke agent",
+    verbPhrase: "revoke an agent",
+  },
+  "PATCH /api/org/{id}": {
+    heading: "Approve organization rename",
+    title: "Rename organization",
+    verbPhrase: "rename an organization",
+  },
   "DELETE /api/org/{id}": {
     heading: "Approve deletion",
     title: "Delete organization",
     verbPhrase: "delete an organization",
+  },
+  "PATCH /api/admin/org/{id}": {
+    heading: "Approve organization rename",
+    title: "Rename organization",
+    verbPhrase: "rename an organization",
+  },
+  "DELETE /api/admin/org/{id}": {
+    heading: "Approve deletion",
+    title: "Delete organization",
+    verbPhrase: "delete an organization",
+  },
+  "POST /api/register/enroll/finish": {
+    heading: "Approve passkey",
+    title: "Add passkey",
+    verbPhrase: "add a passkey to your account",
   },
 };
 
@@ -88,6 +143,16 @@ export function describeApprovalRequest(approval: Approval): string {
   const subject = describeRequesterSubject(approval.requester);
   const action = ROUTE_COPY[approval.route]?.verbPhrase ?? `run ${approval.route}`;
   return `${subject} is requesting to ${action}. Check the details below, then approve to continue.`;
+}
+
+const APPROVAL_LEVEL_LABELS: Partial<Record<ApprovalLevel, string>> = {
+  org_admin: "Requires organization admin",
+  platform_admin: "Requires platform admin",
+};
+
+/** Returns a plain-language standing label for admin-scoped approvals, or null for personal ones. */
+export function formatApprovalLevel(level: ApprovalLevel): string | null {
+  return APPROVAL_LEVEL_LABELS[level] ?? null;
 }
 
 const CREDENTIAL_KIND_LABELS: Record<string, string> = {

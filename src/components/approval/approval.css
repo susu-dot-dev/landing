@@ -103,6 +103,24 @@
   color: var(--sheet-invalid);
 }
 
+.approval-level-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--sheet-rule);
+  background: var(--sheet-bg);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--sheet-muted);
+  white-space: nowrap;
+}
+
+.approval-level-badge[data-level="platform_admin"] {
+  border-color: color-mix(in srgb, var(--sheet-invalid) 42%, var(--sheet-rule));
+  color: var(--sheet-invalid);
+}
+
 .approval-timer {
   display: inline-flex;
   align-items: center;

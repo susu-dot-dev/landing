@@ -50,6 +50,8 @@ const PENDING_APPROVAL: actualApprovals.Approval = {
   id: "apr_1",
   route: "DELETE /api/user/{id}",
   status: "pending",
+  level: "platform_admin",
+  target: { kind: "platform" },
   details: {
     userId: "usr_123",
     scopes: ["org:read", "sandbox:create", "org:read"],
@@ -130,6 +132,7 @@ test("renders pending approval with Approve action H1, action H2, permanent cue,
   ).toBeInTheDocument();
   expect(screen.getByText("Permanent")).toBeInTheDocument();
   expect(screen.getByText("DELETE /api/user/{id}")).toHaveAttribute("data-destructive", "true");
+  expect(screen.getByText("Requires platform admin")).toBeInTheDocument();
   expect(screen.getByText("Expires in 5m 00s")).toBeInTheDocument();
   expect(screen.getByText("usr_123")).toBeInTheDocument();
   expect(screen.getAllByText("org:read")).toHaveLength(2);
