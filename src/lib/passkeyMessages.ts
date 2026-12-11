@@ -113,12 +113,12 @@ export const GENERIC_OAUTH_ERROR =
 export const APPROVAL_ERROR_MESSAGES: Record<ApprovalErrorCode, string> = {
   unauthenticated: "Your session ended. Sign in again to review this approval.",
   forbidden:
-    "Administrator access is required to review this approval. Sign in with an administrator account.",
+    "You don't have permission to review this approval. Sign in with the account that owns it.",
   approval_not_found:
-    "This approval couldn't be found. It may have expired, already been decided, or belong to another administrator.",
+    "This approval couldn't be found. It may have expired, already been decided, or belong to another account.",
   approval_decided: "This approval has already been decided and can no longer be changed.",
   invalid_approval_proof:
-    "Your passkey couldn't verify this approval. Try again with a passkey registered to this administrator account.",
+    "Your passkey couldn't verify this approval. Try again with a passkey registered to this account.",
   invalid_id: "This approval link isn't valid. Check the URL and try again.",
   unsupported:
     "This browser doesn't support passkey verification. Open this link in an up-to-date browser on a device with a screen lock.",
@@ -128,3 +128,17 @@ export const APPROVAL_ERROR_MESSAGES: Record<ApprovalErrorCode, string> = {
   network: "Can't reach the server. Check your connection and try again.",
   unknown: "Something went wrong while loading or deciding this approval. Please try again.",
 };
+
+/**
+ * Resolves a human-readable error message for a gated Profile action, falling back to
+ * `APPROVAL_ERROR_MESSAGES` when the failure came from the inline passkey approval step.
+ */
+export function profileActionErrorMessage<E extends string>(
+  code: Exclude<E, "approval_needed"> | ApprovalErrorCode,
+  domainMessages: Record<E, string>,
+): string {
+  if (code in domainMessages) {
+    return domainMessages[code as E];
+  }
+  return APPROVAL_ERROR_MESSAGES[code as ApprovalErrorCode];
+}

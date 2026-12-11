@@ -32,10 +32,21 @@ export type ApprovalApprover = {
   country?: string;
 };
 
+export type ApprovalLevel = "user" | "org_admin" | "platform_admin";
+
+export type ApprovalTargetKind = "none" | "key" | "agent" | "account" | "org" | "platform";
+
+export type ApprovalTarget = {
+  kind: ApprovalTargetKind;
+  id?: string;
+};
+
 export type Approval = {
   id: string;
   route: string;
   status: "pending" | "approved";
+  level: ApprovalLevel;
+  target: ApprovalTarget;
   details: Record<string, unknown>;
   requester: ApprovalRequester;
   approver?: ApprovalApprover;
@@ -134,6 +145,25 @@ function parseApprover(raw: unknown): ApprovalApprover | undefined {
   return approver;
 }
 
+const APPROVAL_LEVELS: ReadonlySet<string> = new Set(["user", "org_admin", "platform_admin"]);
+
+const IDLESS_TARGET_KINDS: ReadonlySet<string> = new Set(["none", "platform"]);
+const ID_TARGET_KINDS: ReadonlySet<string> = new Set(["key", "agent", "account", "org"]);
+
+function parseTarget(raw: unknown): ApprovalTarget | null {
+  if (!isRecord(raw) || typeof raw.kind !== "string") return null;
+  if (IDLESS_TARGET_KINDS.has(raw.kind)) {
+    if (raw.id !== undefined && raw.id !== "") return null;
+    return { kind: raw.kind as ApprovalTargetKind };
+  }
+  if (ID_TARGET_KINDS.has(raw.kind)) {
+    const id = optionalString(raw.id);
+    if (id === undefined) return null;
+    return { kind: raw.kind as ApprovalTargetKind, id };
+  }
+  return null;
+}
+
 /** Validates and normalizes a stored approval JSON payload from authsu. */
 export function parseApproval(raw: unknown): Approval | null {
   if (!isRecord(raw)) return null;
@@ -143,6 +173,8 @@ export function parseApproval(raw: unknown): Approval | null {
     typeof raw.route !== "string" ||
     raw.route === "" ||
     (raw.status !== "pending" && raw.status !== "approved") ||
+    typeof raw.level !== "string" ||
+    !APPROVAL_LEVELS.has(raw.level) ||
     !isRecord(raw.details) ||
     typeof raw.createdAt !== "number" ||
     !Number.isFinite(raw.createdAt) ||
@@ -152,6 +184,9 @@ export function parseApproval(raw: unknown): Approval | null {
     return null;
   }
 
+  const target = parseTarget(raw.target);
+  if (!target) return null;
+
   const requester = parseRequester(raw.requester);
   if (!requester) return null;
 
@@ -159,6 +194,8 @@ export function parseApproval(raw: unknown): Approval | null {
     id: raw.id,
     route: raw.route,
     status: raw.status,
+    level: raw.level as ApprovalLevel,
+    target,
     details: raw.details,
     requester,
     createdAt: raw.createdAt,
@@ -180,6 +217,15 @@ function extractErrorCode(body: unknown): string | undefined {
   if (typeof body.error === "string") return body.error;
   if (isRecord(body.error) && typeof body.error.code === "string") return body.error.code;
   return undefined;
+}
+
+/**
+ * Extracts `approvalId` from an authsu `403 approval_needed` error body, or returns `undefined`.
+ */
+export function extractApprovalNeededId(status: number, body: unknown): string | undefined {
+  if (status !== 403 || !isRecord(body) || !isRecord(body.error)) return undefined;
+  if (body.error.code !== "approval_needed" || !isRecord(body.error.data)) return undefined;
+  return optionalString(body.error.data.approvalId);
 }
 
 async function requestJson(
@@ -290,4 +336,26 @@ export async function rejectApproval(
     return { ok: false, code: "unknown" };
   }
   return { ok: true, data: { id: result.body.id, status: "rejected" } };
+}
+
+/**
+ * Runs a gated mutation that may fail with `approval_needed` (`approvalId`). When it does,
+ * runs the inline passkey approval ceremony and retries the mutation once.
+ */
+export async function runWithApproval<T, E extends string>(
+  action: () => Promise<{ ok: true; data: T } | { ok: false; code: E; approvalId?: string }>,
+  deps: ApprovalDeps = {},
+): Promise<
+  { ok: true; data: T } | { ok: false; code: Exclude<E, "approval_needed"> | ApprovalErrorCode }
+> {
+  const first = await action();
+  if (first.ok) return first;
+  if (first.code !== "approval_needed" || !first.approvalId) {
+    return first as { ok: false; code: Exclude<E, "approval_needed"> };
+  }
+  const approved = await approveApproval(first.approvalId, deps);
+  if (!approved.ok) return approved;
+  const retried = await action();
+  if (retried.ok) return retried;
+  return retried as { ok: false; code: Exclude<E, "approval_needed"> | ApprovalErrorCode };
 }

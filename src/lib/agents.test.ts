@@ -417,6 +417,17 @@ describe("createAgent, renameAgent, and revokeAgent", () => {
         ).fetchFn,
       ),
     ).toEqual({ ok: false, code: "unknown" });
+    expect(
+      await createAgent(
+        { name: "Min" },
+        fetcher(json(403, { error: { code: "approval_needed", data: { approvalId: "apr_a1" } } }))
+          .fetchFn,
+      ),
+    ).toEqual({
+      ok: false,
+      code: "approval_needed",
+      approvalId: "apr_a1",
+    });
 
     rs.stubGlobal("fetch", async () => json(201, rawCreated));
     expect((await createAgent({ name: "Global" })).ok).toBe(true);

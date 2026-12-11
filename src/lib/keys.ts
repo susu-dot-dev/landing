@@ -1,4 +1,5 @@
 import { apiUrl } from "./api";
+import { extractApprovalNeededId } from "./approvals";
 
 /**
  * Client for authsu's user API key endpoints (`/api/key`).
@@ -190,6 +191,7 @@ export const KEY_SCOPE_PRESETS: readonly KeyScopePreset[] = [
 
 export type KeyErrorCode =
   | "unauthenticated"
+  | "approval_needed"
   | "key_not_found"
   | "key_limit_reached"
   | "key_inactive"
@@ -203,6 +205,7 @@ export type KeyErrorCode =
 
 export const KEY_ERROR_MESSAGES: Record<KeyErrorCode, string> = {
   unauthenticated: "Your session ended. Sign in again to manage API keys.",
+  approval_needed: "Passkey approval is required to complete this action.",
   key_not_found: "That API key could not be found.",
   key_limit_reached:
     "You've reached the maximum number of API keys. Revoke an unused key and try again.",
@@ -216,7 +219,9 @@ export const KEY_ERROR_MESSAGES: Record<KeyErrorCode, string> = {
   unknown: "Something went wrong. Please try again.",
 };
 
-export type KeyResult<T> = { ok: true; data: T } | { ok: false; code: KeyErrorCode };
+export type KeyResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; code: KeyErrorCode; approvalId?: string };
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional check for ASCII control chars
 const ASCII_CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
@@ -263,7 +268,15 @@ function extractErrorCode(body: unknown): string | undefined {
   return typeof body.code === "string" ? body.code : undefined;
 }
 
-type JsonResult = { kind: "ok"; body: unknown } | { kind: "error"; code: KeyErrorCode };
+type JsonResult =
+  | { kind: "ok"; body: unknown }
+  | { kind: "error"; code: KeyErrorCode; approvalId?: string };
+
+function toKeyFailure<T>(result: Extract<JsonResult, { kind: "error" }>): KeyResult<T> {
+  return result.approvalId !== undefined
+    ? { ok: false, code: result.code, approvalId: result.approvalId }
+    : { ok: false, code: result.code };
+}
 
 async function requestJson(
   fetchFn: typeof fetch,
@@ -295,6 +308,10 @@ async function requestJson(
   }
 
   if (response.ok) return { kind: "ok", body };
+  const approvalId = extractApprovalNeededId(response.status, body);
+  if (approvalId !== undefined) {
+    return { kind: "error", code: "approval_needed", approvalId };
+  }
   return {
     kind: "error",
     code: classifyKeyError(response.status, extractErrorCode(body)),
@@ -313,7 +330,7 @@ export async function listKeys(
   const path = query ? `/api/key?${query}` : "/api/key";
 
   const result = await requestJson(fetchFn, path, { method: "GET" });
-  if (result.kind === "error") return { ok: false, code: result.code };
+  if (result.kind === "error") return toKeyFailure(result);
 
   const body = result.body;
   if (!isObject(body) || !Array.isArray(body.keys)) {
@@ -338,7 +355,7 @@ export async function createKey(
   if (input.lifetimeDays !== undefined) payload.lifetimeDays = input.lifetimeDays;
 
   const result = await requestJson(fetchFn, "/api/key", { method: "POST", body: payload });
-  if (result.kind === "error") return { ok: false, code: result.code };
+  if (result.kind === "error") return toKeyFailure(result);
 
   const body = result.body;
   if (!isObject(body) || typeof body.id !== "string" || typeof body.token !== "string") {
@@ -357,7 +374,7 @@ export async function renameKey(
     method: "PATCH",
     body: { name: name.trim() },
   });
-  if (result.kind === "error") return { ok: false, code: result.code };
+  if (result.kind === "error") return toKeyFailure(result);
 
   const body = result.body;
   if (!isObject(body) || typeof body.id !== "string") {
@@ -374,7 +391,7 @@ export async function revokeKey(
   const result = await requestJson(fetchFn, `/api/key/${encodeURIComponent(id)}`, {
     method: "DELETE",
   });
-  if (result.kind === "error") return { ok: false, code: result.code };
+  if (result.kind === "error") return toKeyFailure(result);
 
   const body = result.body;
   if (!isObject(body) || typeof body.id !== "string") {

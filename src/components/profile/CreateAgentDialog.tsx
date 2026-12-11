@@ -28,7 +28,9 @@ import {
   resolveStandardPermissions,
   splitAgentPermissions,
 } from "@/lib/agents";
+import { runWithApproval } from "@/lib/approvals";
 import type { Org } from "@/lib/orgs";
+import { profileActionErrorMessage } from "@/lib/passkeyMessages";
 
 export interface CreateAgentDialogProps {
   open: boolean;
@@ -187,13 +189,15 @@ export function CreateAgentDialog({
 
     const chosenPermissions = activePreset ? [...activePreset.permissions] : selectedPermissions;
     const { scopes, appScopes } = splitAgentPermissions(chosenPermissions);
-    const result = await createAgent({
-      name: name.trim(),
-      scopes,
-      appScopes,
-      profile: { sprite },
-      ...(sandboxId !== "" ? { sandboxId } : {}),
-    });
+    const result = await runWithApproval(() =>
+      createAgent({
+        name: name.trim(),
+        scopes,
+        appScopes,
+        profile: { sprite },
+        ...(sandboxId !== "" ? { sandboxId } : {}),
+      }),
+    );
 
     inFlightRef.current = false;
     if (!mountedRef.current) return;
@@ -202,7 +206,10 @@ export function CreateAgentDialog({
       if (result.code === "unauthenticated") {
         onUnauthenticatedRef.current?.();
       }
-      setStatus({ kind: "error", message: AGENT_ERROR_MESSAGES[result.code] });
+      setStatus({
+        kind: "error",
+        message: profileActionErrorMessage(result.code, AGENT_ERROR_MESSAGES),
+      });
       return;
     }
 

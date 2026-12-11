@@ -4,6 +4,7 @@ import {
   describeApprovalHeading,
   describeApprovalRequest,
   describeApprovalRoute,
+  formatApprovalLevel,
   formatCredentialKind,
   formatDetailKey,
   formatDetailValue,
@@ -16,6 +17,8 @@ const BASE_APPROVAL: Approval = {
   id: "apr_1",
   route: "DELETE /api/user/{id}",
   status: "pending",
+  level: "platform_admin",
+  target: { kind: "platform" },
   details: { userId: "u_1" },
   requester: {
     credentialKind: "api_key",
@@ -81,6 +84,12 @@ describe("approval presentation helpers", () => {
     ).toBe(
       "A client is requesting to create an invitation. Check the details below, then approve to continue.",
     );
+  });
+
+  test("formatApprovalLevel maps admin levels and omits user level", () => {
+    expect(formatApprovalLevel("user")).toBeNull();
+    expect(formatApprovalLevel("org_admin")).toBe("Requires organization admin");
+    expect(formatApprovalLevel("platform_admin")).toBe("Requires platform admin");
   });
 
   test("formatCredentialKind maps known kinds and falls back", () => {

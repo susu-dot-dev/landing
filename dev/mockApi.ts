@@ -835,6 +835,8 @@ export function mockApiMiddleware(
         id: approvalId,
         route: isSealed ? "POST /api/key" : "DELETE /api/user/{id}",
         status,
+        level: isSealed ? "user" : "platform_admin",
+        target: isSealed ? { kind: "none" } : { kind: "platform" },
         details: isSealed
           ? {
               name: "Production deploy key",

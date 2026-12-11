@@ -11,6 +11,8 @@ import {
   renameAgent,
   revokeAgent,
 } from "@/lib/agents";
+import { runWithApproval } from "@/lib/approvals";
+import { profileActionErrorMessage } from "@/lib/passkeyMessages";
 import { formatUnixDate } from "./orgHelpers";
 
 export interface AgentInspectorProps {
@@ -83,14 +85,14 @@ export function AgentInspector({
     setWaiting(true);
     setError("");
 
-    const result = await request();
+    const result = await runWithApproval(request);
     inFlightRef.current = false;
     if (!mountedRef.current) return;
     setWaiting(false);
 
     if (!result.ok) {
       if (result.code === "unauthenticated") onUnauthenticated();
-      setError(AGENT_ERROR_MESSAGES[result.code]);
+      setError(profileActionErrorMessage(result.code, AGENT_ERROR_MESSAGES));
       return;
     }
 
