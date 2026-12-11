@@ -69,6 +69,48 @@ export interface MapPalette {
   readonly buildingRoof: string;
 }
 
+export interface HousePalette {
+  readonly isDark: boolean;
+  readonly skyTop: string;
+  readonly skyMid: string;
+  readonly skyHorizon: string;
+  readonly cloudWash: string;
+  readonly farHill: string;
+  readonly midHill: string;
+  readonly neighborFill: string;
+  readonly neighborWash: string;
+  readonly foliageFill: string;
+  readonly foliageShadow: string;
+  readonly roofFill: string;
+  readonly roofHighlight: string;
+  readonly roofShadow: string;
+  readonly wallCut: string;
+  readonly timberDark: string;
+  readonly timberMid: string;
+  readonly studioWall: string;
+  readonly sandboxWall: string;
+  readonly atticWall: string;
+  readonly interiorShade: string;
+  readonly floorWood: string;
+  readonly floorShadow: string;
+  readonly propInk: string;
+  readonly propFill: string;
+  readonly windowSky: string;
+  readonly stoneLight: string;
+  readonly stoneDark: string;
+  readonly groundWash: string;
+  readonly waterTop: string;
+  readonly waterStroke: string;
+  readonly ink: string;
+  readonly inkSoft: string;
+  readonly hatch: string;
+  readonly lanternCore: string;
+  readonly lanternGlow: string;
+  readonly lanternAccent: string;
+  readonly smoke: string;
+  readonly mote: string;
+}
+
 export const CITYSCAPE_PALETTES: Record<PaletteKey, CityscapePalette> = {
   sumi: {
     name: "Sumi & Vermilion",
@@ -267,5 +309,131 @@ export const MAP_PALETTES: Record<PaletteKey, MapPalette> = {
     accent: "#78d4c3",
     buildingFill: "#212f41",
     buildingRoof: "#0b1018",
+  },
+};
+
+export const HOUSE_PALETTES: Record<PaletteKey, HousePalette> = {
+  sumi: {
+    isDark: false,
+    skyTop: "#f5efe4",
+    skyMid: "#efe6d6",
+    skyHorizon: "#e1d4be",
+    cloudWash: "rgba(136, 124, 108, 0.09)",
+    farHill: "rgba(124, 117, 108, 0.22)",
+    midHill: "rgba(96, 90, 82, 0.20)",
+    neighborFill: "#dfd5c4",
+    neighborWash: "rgba(66, 63, 60, 0.20)",
+    foliageFill: "rgba(94, 106, 82, 0.34)",
+    foliageShadow: "rgba(42, 48, 36, 0.28)",
+    roofFill: "#2f2b28",
+    roofHighlight: "rgba(245, 239, 228, 0.14)",
+    roofShadow: "rgba(18, 16, 14, 0.38)",
+    wallCut: "#d6cab4",
+    timberDark: "#4b3c2f",
+    timberMid: "#7c6550",
+    studioWall: "#f4ecdc",
+    sandboxWall: "#eae0cc",
+    atticWall: "#e0d5bf",
+    interiorShade: "rgba(46, 36, 26, 0.11)",
+    floorWood: "#cbb698",
+    floorShadow: "rgba(42, 32, 22, 0.22)",
+    propInk: "rgba(26, 24, 22, 0.42)",
+    propFill: "rgba(182, 162, 134, 0.24)",
+    windowSky: "#eae2d2",
+    stoneLight: "#cec2ad",
+    stoneDark: "#b4a68f",
+    groundWash: "rgba(116, 108, 92, 0.26)",
+    waterTop: "rgba(155, 166, 174, 0.36)",
+    waterStroke: "rgba(34, 38, 44, 0.26)",
+    ink: "#1a1816",
+    inkSoft: "rgba(26, 24, 22, 0.56)",
+    hatch: "rgba(26, 24, 22, 0.32)",
+    lanternCore: "#ffcf7d",
+    lanternGlow: "#f09446",
+    lanternAccent: "#d4492e",
+    smoke: "rgba(72, 66, 60, 0.18)",
+    mote: "rgba(230, 118, 62, 0.42)",
+  },
+  twilight: {
+    isDark: false,
+    skyTop: "#dfe5ee",
+    skyMid: "#cdd7e5",
+    skyHorizon: "#b4c2d6",
+    cloudWash: "rgba(72, 92, 124, 0.11)",
+    farHill: "rgba(78, 96, 124, 0.28)",
+    midHill: "rgba(56, 72, 98, 0.24)",
+    neighborFill: "#c3cddb",
+    neighborWash: "rgba(38, 52, 78, 0.24)",
+    foliageFill: "rgba(64, 86, 104, 0.34)",
+    foliageShadow: "rgba(28, 40, 58, 0.30)",
+    roofFill: "#1c2638",
+    roofHighlight: "rgba(223, 229, 238, 0.14)",
+    roofShadow: "rgba(10, 16, 28, 0.40)",
+    wallCut: "#b5c3d6",
+    timberDark: "#2a374f",
+    timberMid: "#4d607e",
+    studioWall: "#e4eaf3",
+    sandboxWall: "#d5dfec",
+    atticWall: "#c6d3e3",
+    interiorShade: "rgba(24, 36, 58, 0.13)",
+    floorWood: "#a4b6ce",
+    floorShadow: "rgba(20, 30, 48, 0.24)",
+    propInk: "rgba(19, 26, 41, 0.44)",
+    propFill: "rgba(126, 146, 174, 0.24)",
+    windowSky: "#cfd9e7",
+    stoneLight: "#a7b8cf",
+    stoneDark: "#8c9fb8",
+    groundWash: "rgba(68, 86, 112, 0.28)",
+    waterTop: "rgba(124, 146, 176, 0.38)",
+    waterStroke: "rgba(22, 34, 54, 0.28)",
+    ink: "#131a29",
+    inkSoft: "rgba(19, 26, 41, 0.60)",
+    hatch: "rgba(19, 26, 41, 0.34)",
+    lanternCore: "#ffe194",
+    lanternGlow: "#eb9d3d",
+    lanternAccent: "#df8b2c",
+    smoke: "rgba(42, 56, 82, 0.20)",
+    mote: "rgba(245, 192, 98, 0.46)",
+  },
+  nocturne: {
+    isDark: true,
+    skyTop: "#16202c",
+    skyMid: "#1e2b3b",
+    skyHorizon: "#2e3e52",
+    cloudWash: "rgba(176, 202, 224, 0.08)",
+    farHill: "rgba(14, 21, 31, 0.64)",
+    midHill: "rgba(10, 16, 25, 0.72)",
+    neighborFill: "#182332",
+    neighborWash: "rgba(8, 13, 20, 0.55)",
+    foliageFill: "rgba(24, 48, 52, 0.52)",
+    foliageShadow: "rgba(8, 16, 22, 0.58)",
+    roofFill: "#0b1018",
+    roofHighlight: "rgba(199, 213, 222, 0.14)",
+    roofShadow: "rgba(4, 7, 12, 0.55)",
+    wallCut: "#192433",
+    timberDark: "#0d141e",
+    timberMid: "#1d2b3e",
+    studioWall: "#233245",
+    sandboxWall: "#1c2939",
+    atticWall: "#162130",
+    interiorShade: "rgba(6, 10, 16, 0.36)",
+    floorWood: "#1a2736",
+    floorShadow: "rgba(6, 10, 16, 0.48)",
+    propInk: "rgba(199, 213, 222, 0.32)",
+    propFill: "rgba(14, 22, 32, 0.36)",
+    windowSky: "#172332",
+    stoneLight: "#1e2b3c",
+    stoneDark: "#141e2b",
+    groundWash: "rgba(10, 16, 24, 0.56)",
+    waterTop: "rgba(46, 64, 84, 0.52)",
+    waterStroke: "rgba(188, 224, 218, 0.24)",
+    ink: "#c7d5de",
+    inkSoft: "rgba(199, 213, 222, 0.44)",
+    hatch: "rgba(199, 213, 222, 0.20)",
+    lanternCore: "#f4dfa2",
+    lanternGlow: "#6bc7b7",
+    lanternAccent: "#78d4c3",
+    smoke: "rgba(184, 204, 220, 0.14)",
+    mote: "rgba(126, 222, 204, 0.45)",
   },
 };

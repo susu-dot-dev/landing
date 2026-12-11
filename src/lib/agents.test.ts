@@ -6,15 +6,19 @@ import {
   type Agent,
   APP_SCOPES,
   combineAgentPermissions,
+  createAgent,
   isSelectableConsentAgent,
   isSootVariant,
   isValidAgentName,
   listAgents,
   listAllAgents,
+  matchesAgentQuery,
   missingRequestedPermissions,
   permissionLabel,
   READ_ONLY_AGENT_PERMISSIONS,
+  renameAgent,
   resolveStandardPermissions,
+  revokeAgent,
   STANDARD_AGENT_PERMISSIONS,
   splitAgentPermissions,
 } from "./agents";
@@ -334,5 +338,151 @@ describe("listAllAgents", () => {
     rs.stubGlobal("fetch", async () => json(200, { agents: [rawAgent({ id: "a1" })] }));
     const result = await listAllAgents();
     expect(result.ok).toBe(true);
+  });
+});
+
+describe("createAgent, renameAgent, and revokeAgent", () => {
+  const rawCreated = {
+    agent: rawAgent({ id: "a-new", name: "Docs Bot" }),
+    key: {
+      id: "k-1",
+      token: "susu_agent_secret",
+      scopes: ["agent:read"],
+      expiresAt: 1800000000,
+    },
+  };
+
+  test("createAgent sends POST /api/agent with optional fields and parses response", async () => {
+    const { calls, fetchFn } = fetcher(json(201, rawCreated));
+    const result = await createAgent(
+      {
+        name: "  Docs Bot  ",
+        scopes: ["agent:read"],
+        appScopes: ["pages:read"],
+        profile: { sprite: "cape" },
+        sandboxId: "sbx-1",
+      },
+      fetchFn,
+    );
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data.agent.name).toBe("Docs Bot");
+      expect(result.data.key.token).toBe("susu_agent_secret");
+    }
+    expect(calls[0]?.url).toBe("/api/agent");
+    expect(calls[0]?.init?.method).toBe("POST");
+    expect(JSON.parse(calls[0]?.init?.body as string)).toEqual({
+      name: "Docs Bot",
+      scopes: ["agent:read"],
+      appScopes: ["pages:read"],
+      profile: { sprite: "cape" },
+      sandboxId: "sbx-1",
+    });
+  });
+
+  test("createAgent handles minimal input, server error codes, malformed payloads, and global fetch", async () => {
+    expect(
+      await createAgent(
+        { name: "Min" },
+        fetcher(json(409, { error: { code: "agent_limit_reached" } })).fetchFn,
+      ),
+    ).toEqual({ ok: false, code: "agent_limit_reached" });
+    expect(
+      await createAgent(
+        { name: "Min" },
+        fetcher(json(400, { code: "invalid_agent_name" })).fetchFn,
+      ),
+    ).toEqual({ ok: false, code: "invalid_agent_name" });
+    expect(
+      await createAgent(
+        { name: "Min" },
+        fetcher(json(404, { error: { code: "sandbox_not_found" } })).fetchFn,
+      ),
+    ).toEqual({ ok: false, code: "sandbox_not_found" });
+    expect(await createAgent({ name: "Min" }, fetcher(json(201, "not-obj")).fetchFn)).toEqual({
+      ok: false,
+      code: "unknown",
+    });
+    expect(
+      await createAgent(
+        { name: "Min" },
+        fetcher(json(201, { agent: rawAgent(), key: null })).fetchFn,
+      ),
+    ).toEqual({ ok: false, code: "unknown" });
+    expect(
+      await createAgent(
+        { name: "Min" },
+        fetcher(
+          json(201, { agent: rawAgent(), key: { id: "k", token: 123, scopes: [], expiresAt: 1 } }),
+        ).fetchFn,
+      ),
+    ).toEqual({ ok: false, code: "unknown" });
+
+    rs.stubGlobal("fetch", async () => json(201, rawCreated));
+    expect((await createAgent({ name: "Global" })).ok).toBe(true);
+  });
+
+  test("renameAgent sends PATCH /api/agent/{id} and handles errors and malformed payloads", async () => {
+    const { calls, fetchFn } = fetcher(json(200, rawAgent({ name: "Renamed" })));
+    const result = await renameAgent("ag/1", "  Renamed  ", fetchFn);
+    expect(result.ok).toBe(true);
+    expect(calls[0]?.url).toBe("/api/agent/ag%2F1");
+    expect(calls[0]?.init?.method).toBe("PATCH");
+    expect(JSON.parse(calls[0]?.init?.body as string)).toEqual({ name: "Renamed" });
+
+    expect(
+      await renameAgent(
+        "ag-1",
+        "X",
+        fetcher(json(409, { error: { code: "agent_revoked" } })).fetchFn,
+      ),
+    ).toEqual({ ok: false, code: "agent_revoked" });
+    expect(await renameAgent("ag-1", "X", fetcher(json(200, {})).fetchFn)).toEqual({
+      ok: false,
+      code: "unknown",
+    });
+    expect(await renameAgent("ag-1", "X", fetcher("network").fetchFn)).toEqual({
+      ok: false,
+      code: "network",
+    });
+
+    rs.stubGlobal("fetch", async () => json(200, rawAgent({ name: "Global" })));
+    expect((await renameAgent("ag-1", "Global")).ok).toBe(true);
+  });
+
+  test("revokeAgent sends DELETE /api/agent/{id} and handles errors and malformed payloads", async () => {
+    const { calls, fetchFn } = fetcher(
+      json(200, rawAgent({ status: "revoked", revokedAt: 1700005000 })),
+    );
+    const result = await revokeAgent("ag-1", fetchFn);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.data.status).toBe("revoked");
+    expect(calls[0]?.url).toBe("/api/agent/ag-1");
+    expect(calls[0]?.init?.method).toBe("DELETE");
+
+    expect(
+      await revokeAgent("ag-1", fetcher(json(404, { error: { code: "agent_not_found" } })).fetchFn),
+    ).toEqual({ ok: false, code: "agent_not_found" });
+    expect(await revokeAgent("ag-1", fetcher(json(200, null)).fetchFn)).toEqual({
+      ok: false,
+      code: "unknown",
+    });
+
+    rs.stubGlobal("fetch", async () => json(200, rawAgent({ status: "revoked" })));
+    expect((await revokeAgent("ag-1")).ok).toBe(true);
+  });
+
+  test("matchesAgentQuery matches case-insensitively across name, scopes, appScopes, and labels", () => {
+    const agent: Pick<Agent, "name" | "scopes" | "appScopes" | "labels"> = {
+      name: "Claude Code",
+      scopes: ["agent:read"],
+      appScopes: ["pages:write"],
+      labels: ["cli-runner"],
+    };
+    expect(matchesAgentQuery(agent, "claude")).toBe(true);
+    expect(matchesAgentQuery(agent, "AGENT:READ")).toBe(true);
+    expect(matchesAgentQuery(agent, "pages:write")).toBe(true);
+    expect(matchesAgentQuery(agent, "RUNNER")).toBe(true);
+    expect(matchesAgentQuery(agent, "nonexistent")).toBe(false);
   });
 });

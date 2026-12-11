@@ -192,11 +192,11 @@ export function computeMillingMemberPositions(
 }
 
 const SANDBOX_SLOTS: readonly MapPoint[] = [
-  { x: 0.34, y: 0.74 },
+  { x: 0.36, y: 0.74 },
   { x: 0.71, y: 0.735 },
-  { x: 0.525, y: 0.83 },
-  { x: 0.38, y: 0.85 },
-  { x: 0.67, y: 0.84 },
+  { x: 0.535, y: 0.84 },
+  { x: 0.38, y: 0.86 },
+  { x: 0.68, y: 0.85 },
   { x: 0.825, y: 0.82 },
 ];
 

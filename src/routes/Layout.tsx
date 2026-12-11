@@ -6,6 +6,7 @@ export function Layout() {
   if (
     pathname === "/" ||
     pathname === "/profile" ||
+    pathname === "/agents" ||
     pathname === "/approve" ||
     pathname.startsWith("/approve/") ||
     pathname.startsWith("/oauth/")

@@ -1,0 +1,458 @@
+/* Full-bleed hand-inked architectural cutaway House view for managing agents.
+   All colors, fonts, and focus rings inherit from .landing-stage[data-palette]. */
+
+.house-stage {
+  position: relative;
+  min-height: 100dvh;
+  width: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  isolation: isolate;
+  color: var(--ink-primary);
+  background-color: var(--paper-bg);
+  font-family: var(--font-ui);
+}
+
+.house-scene {
+  position: relative;
+  width: 100%;
+  min-height: 100dvh;
+  z-index: 2;
+}
+
+.house-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.house-rooms-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  animation: profile-reveal 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Transparent room overlay aligned pixel-for-pixel with the canvas cutaway interior */
+.house-room-overlay {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 10px 20px 10px;
+  pointer-events: auto;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.house-room-attic {
+  padding: 8px 20px 8px;
+}
+
+.house-room-header {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.house-room-heading {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+  padding: 1px 0 3px;
+}
+
+.house-room-eyebrow {
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--sheet-muted);
+  white-space: nowrap;
+}
+
+.house-room-title {
+  margin: 0;
+  font-family: var(--font-editorial);
+  font-size: 1.12rem;
+  font-style: italic;
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--sheet-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.house-room-meta {
+  font-size: 11px;
+  color: var(--sheet-muted);
+  white-space: nowrap;
+}
+
+.house-room-add-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border: 1.5px dashed var(--sheet-border);
+  background: color-mix(in srgb, var(--sheet-bg) 86%, transparent);
+  color: var(--sheet-ink);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    background-color 0.16s ease,
+    color 0.16s ease,
+    transform 0.16s ease;
+}
+
+.house-room-add-btn:hover {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--sheet-bg);
+  color: var(--accent);
+  transform: translateY(-1px);
+}
+
+/* Soot agents standing naturally on the hand-inked floorboards */
+.house-room-floor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: flex-start;
+  gap: 10px 26px;
+  padding: 0 8px 4px;
+  min-height: 104px;
+}
+
+.house-room-attic .house-room-floor {
+  min-height: 82px;
+  padding-bottom: 2px;
+}
+
+.house-agent {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 6px 2px;
+  border: none;
+  background: transparent;
+  color: var(--sheet-ink);
+  cursor: pointer;
+  transition:
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s ease,
+    filter 0.22s ease;
+}
+
+.house-agent:hover {
+  transform: translateY(-4px) scale(1.04);
+}
+
+.house-agent[data-selected="true"] {
+  transform: translateY(-5px) scale(1.06);
+}
+
+.house-agent[data-status="revoked"] {
+  opacity: 0.72;
+  filter: grayscale(0.7);
+}
+
+.house-agent[data-status="revoked"]:hover {
+  opacity: 0.96;
+  filter: grayscale(0.2);
+}
+
+.house-agent[data-search="dimmed"] {
+  opacity: 0.22;
+  filter: saturate(0.2);
+}
+
+.house-agent[data-search="dimmed"]:hover {
+  opacity: 0.85;
+  filter: none;
+}
+
+.house-agent-glow {
+  position: absolute;
+  left: 50%;
+  top: 38%;
+  width: 82px;
+  height: 82px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, var(--accent-glow) 0%, transparent 72%);
+  border: 1.5px solid var(--accent);
+  transform: translate(-50%, -50%) scale(0.78);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s ease;
+}
+
+.house-agent[data-selected="true"] .house-agent-glow,
+.house-agent[data-search="match"] .house-agent-glow {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.house-agent-shadow {
+  position: absolute;
+  left: 50%;
+  bottom: 36px;
+  width: 46px;
+  height: 10px;
+  border-radius: 9999px;
+  background: rgba(16, 14, 12, 0.26);
+  filter: blur(2.5px);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.house-agent-sprite {
+  position: relative;
+  width: 62px;
+  height: auto;
+  display: block;
+  filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.22));
+  animation: profile-soot-bob 3.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.house-agent[data-compact="true"] .house-agent-sprite {
+  width: 48px;
+}
+
+.house-agent-plate {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 2px 9px 3px;
+  border: 1.5px solid var(--sheet-border);
+  background-color: var(--sheet-bg);
+  color: var(--sheet-ink);
+  box-shadow: 2px 2px 0 var(--sheet-shadow-offset);
+  min-width: 88px;
+  max-width: 168px;
+  transition:
+    border-color 0.16s ease,
+    background-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.house-agent[data-status="revoked"] .house-agent-plate {
+  border-style: dashed;
+  background-color: var(--sheet-input-bg);
+}
+
+.house-agent:hover .house-agent-plate,
+.house-agent[data-selected="true"] .house-agent-plate {
+  border-color: var(--accent);
+}
+
+.house-agent[data-search="match"] .house-agent-plate {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: #fff9f2;
+}
+
+.house-agent-name-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+}
+
+.house-agent-name {
+  font-family: var(--font-editorial);
+  font-size: 0.94rem;
+  font-style: italic;
+  font-weight: 600;
+  line-height: 1.15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.house-agent-sub {
+  font-size: 10px;
+  color: var(--sheet-muted);
+  white-space: nowrap;
+}
+
+.house-agent[data-search="match"] .house-agent-sub {
+  color: rgba(255, 249, 242, 0.88);
+}
+
+.house-room-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--sheet-bg) 70%, transparent);
+  color: var(--sheet-muted);
+  font-size: 12.5px;
+}
+
+/* Anchored footer bar below the hand-inked stone foundation */
+.house-footer-bar {
+  position: absolute;
+  pointer-events: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+}
+
+.house-footer-bar[data-has-pager="true"] {
+  justify-content: space-between;
+}
+
+.house-sandbox-controls {
+  pointer-events: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.house-sandbox-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.house-sandbox-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border: 1.5px dashed var(--sheet-border);
+  background: color-mix(in srgb, var(--sheet-bg) 84%, transparent);
+  color: var(--sheet-muted);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.house-sandbox-chip:hover {
+  border-style: solid;
+  border-color: var(--accent);
+  color: var(--sheet-ink);
+}
+
+.house-sandbox-chip[aria-pressed="true"] {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--sheet-bg);
+  color: var(--sheet-ink);
+  font-weight: 600;
+  box-shadow: 2px 2px 0 var(--sheet-shadow-offset);
+}
+
+.house-sandbox-chip-count {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  padding: 0 4px;
+  border: 1px solid var(--sheet-rule);
+  color: var(--sheet-muted);
+}
+
+.house-revoked-toggle {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border: 1.5px solid var(--sheet-border);
+  background: var(--sheet-bg);
+  color: var(--sheet-ink);
+  box-shadow: 2px 2px 0 var(--sheet-shadow-offset);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    color 0.16s ease,
+    transform 0.16s ease;
+}
+
+.house-revoked-toggle:hover,
+.house-revoked-toggle[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  transform: translateY(-1px);
+}
+
+@media (max-width: 719px) {
+  .house-room-overlay {
+    padding: 8px 12px 8px;
+  }
+
+  .house-room-floor {
+    gap: 8px 14px;
+    padding: 0 2px 4px;
+  }
+
+  .house-agent-sprite {
+    width: 52px;
+  }
+
+  .house-agent-plate {
+    min-width: 82px;
+    padding: 2px 7px;
+  }
+
+  .house-footer-bar {
+    justify-content: center;
+    text-align: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .house-rooms-layer,
+  .house-agent-sprite {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .house-room-heading,
+  .house-agent-plate,
+  .house-revoked-toggle,
+  .house-footer-hint {
+    background-color: Canvas;
+    color: CanvasText;
+    border: 2px solid CanvasText;
+    box-shadow: none;
+  }
+}

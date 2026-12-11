@@ -25,6 +25,7 @@ export interface OrgInspectorProps {
   onClose: () => void;
   onOrgUpdated: (updated: Org) => void;
   onMemberUpdated: (updated: OrgMember) => void;
+  onEnterHouse?: () => void;
   onUnauthenticated: () => void;
 }
 
@@ -39,6 +40,7 @@ export function OrgInspector({
   onClose,
   onOrgUpdated,
   onMemberUpdated,
+  onEnterHouse,
   onUnauthenticated,
 }: OrgInspectorProps) {
   const modeKey = mode.kind === "member" ? `member:${mode.member.id}` : `org:${mode.org.id}`;
@@ -220,6 +222,18 @@ export function OrgInspector({
               <p role="alert" className="landing-dialog-alert">
                 {error}
               </p>
+            )}
+
+            {isCurrentUser && onEnterHouse && memberAction === "view" && (
+              <div className="profile-inspector-actions">
+                <button
+                  type="button"
+                  className="profile-action-btn profile-action-btn-primary"
+                  onClick={onEnterHouse}
+                >
+                  Enter your house →
+                </button>
+              </div>
             )}
 
             {viewerCanAdminister && member.status === "active" && memberAction === "view" && (

@@ -14,7 +14,13 @@ export const routes: RouteObject[] = [
     Component: Layout,
     children: [
       { index: true, Component: Home },
-      { path: "profile", Component: Profile },
+      {
+        Component: Profile,
+        children: [
+          { path: "profile", element: null },
+          { path: "agents", element: null },
+        ],
+      },
       { path: "approve", Component: Approve },
       { path: "approve/:approvalId", Component: Approve },
       { path: "oauth/login", Component: OAuthLogin },

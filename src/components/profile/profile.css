@@ -49,10 +49,18 @@
   opacity: 0.9;
 }
 
-.profile-link-line-preview {
-  stroke: var(--sheet-muted);
-  stroke-dasharray: 0.45 0.9;
-  opacity: 0.42;
+.profile-link-line-agent {
+  stroke: var(--sheet-ink);
+  stroke-width: 0.24;
+  stroke-dasharray: 0.4 0.65;
+  opacity: 0.52;
+}
+
+.profile-link-line-agent[data-selected="true"] {
+  stroke: var(--accent);
+  stroke-width: 0.32;
+  stroke-dasharray: none;
+  opacity: 0.9;
 }
 
 .profile-map-content {
@@ -121,6 +129,66 @@
   justify-content: space-between;
   gap: 8px 12px;
   padding: 7px 12px;
+}
+
+/* Compact matched-agents bar attached below the top toolbar only when global search matches agents */
+.profile-search-agents {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 6px 12px 7px;
+  border-top: 1px solid var(--sheet-rule);
+  background: color-mix(in srgb, var(--sheet-input-bg) 60%, var(--sheet-bg));
+}
+
+.profile-search-agents-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sheet-muted);
+}
+
+.profile-search-agents-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.profile-search-agent-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1.5px solid var(--sheet-border);
+  background: var(--sheet-bg);
+  color: var(--sheet-ink);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.profile-search-agent-pill:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.profile-search-agent-pill[data-status="revoked"] {
+  border-style: dashed;
+  color: var(--sheet-muted);
+}
+
+.profile-search-agent-meta {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--sheet-muted);
 }
 
 .profile-global-search {
@@ -1161,6 +1229,63 @@
   gap: 8px;
 }
 
+.profile-scope-toggle-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* Sprite avatar picker for CreateAgentDialog */
+.profile-sprite-picker {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.profile-sprite-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 3px 4px;
+  border: 1.5px solid var(--sheet-input-border);
+  background: var(--sheet-input-bg);
+  color: var(--sheet-muted);
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    background-color 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.profile-sprite-option:hover:not(:disabled) {
+  border-color: var(--sheet-border);
+  color: var(--sheet-ink);
+}
+
+.profile-sprite-option[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--sheet-bg);
+  color: var(--sheet-ink);
+  box-shadow: 2px 2px 0 var(--sheet-shadow-offset);
+}
+
+.profile-sprite-thumb {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+
+.profile-sprite-label {
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+@media (max-width: 480px) {
+  .profile-sprite-picker {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 .profile-scope-mode {
   padding: 8px 10px;
   border: 1px solid var(--sheet-input-border);
@@ -1559,6 +1684,126 @@
   color: #fff9f2;
 }
 
+/* Framed dark-ink Agent cartographic cards — clearly disambiguated from
+   free-standing Organization member soot characters and parchment API key cards */
+.profile-agent-brand-diamond {
+  width: 8px;
+  height: 8px;
+  transform: rotate(45deg);
+  background: var(--accent);
+  flex-shrink: 0;
+}
+
+.profile-pin-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 158px;
+  max-width: 224px;
+  padding: 5px 10px 5px 6px;
+  border-color: var(--sheet-ink);
+  background-color: var(--sheet-ink);
+  color: var(--sheet-bg);
+}
+
+.profile-pin-agent:hover,
+.profile-pin-agent[data-selected="true"] {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 1.5px var(--accent),
+    4px 5px 0 var(--sheet-shadow-offset);
+}
+
+.profile-pin-agent[data-status="revoked"] {
+  border-style: dashed;
+  border-color: var(--sheet-border);
+  background-color: var(--sheet-bg);
+  color: var(--sheet-muted);
+  opacity: 0.84;
+}
+
+.profile-pin-agent[data-search="match"] {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: #fff9f2;
+}
+
+.profile-pin-agent-avatar {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border: 1px solid color-mix(in srgb, currentColor 32%, transparent);
+  background: color-mix(in srgb, var(--sheet-bg) 16%, transparent);
+}
+
+.profile-pin-agent[data-status="revoked"] .profile-pin-agent-avatar {
+  background: var(--sheet-input-bg);
+  filter: grayscale(0.75);
+}
+
+.profile-pin-agent-sprite {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  display: block;
+}
+
+.profile-pin-agent-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.profile-pin-agent-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.profile-pin-agent-name {
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-pin-agent-meta {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 10px;
+  line-height: 1.2;
+  opacity: 0.78;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-agent-soot-diamond {
+  width: 6px;
+  height: 6px;
+  transform: rotate(45deg);
+  border: 1px solid currentColor;
+  background: transparent;
+  flex-shrink: 0;
+}
+
+.profile-agent-soot-diamond[data-status="active"] {
+  border-color: var(--sheet-valid);
+  background: var(--sheet-valid);
+}
+
+.profile-pin-agent[data-search="match"] .profile-agent-soot-diamond {
+  border-color: #fff9f2;
+  background: #fff9f2;
+}
+
 .org-inspector-hero {
   padding-top: 12px;
 }
@@ -1625,6 +1870,31 @@
     padding: 8px 10px;
   }
 
+  .profile-pin-agent {
+    min-width: 120px;
+    max-width: 164px;
+    padding: 4px 7px 4px 5px;
+    gap: 6px;
+  }
+
+  .profile-pin-agent-avatar {
+    width: 24px;
+    height: 24px;
+  }
+
+  .profile-pin-agent-sprite {
+    width: 20px;
+    height: 20px;
+  }
+
+  .profile-pin-agent-name {
+    font-size: 11.5px;
+  }
+
+  .profile-pin-agent-meta {
+    font-size: 9.5px;
+  }
+
   .profile-inspector-dock {
     top: auto;
     bottom: 16px;
@@ -1653,7 +1923,8 @@
   .profile-empty-cta,
   .profile-overlay-sheet,
   .profile-legend-card,
-  .profile-org-soot-ribbon {
+  .profile-org-soot-ribbon,
+  .profile-pin-agent {
     background-color: Canvas;
     color: CanvasText;
     border: 2px solid CanvasText;

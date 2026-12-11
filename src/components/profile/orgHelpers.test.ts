@@ -96,7 +96,7 @@ test("formatSandboxTimeLeft handles expired, active, days, singular/plural hours
 test("computeSandboxPositions places sandboxes and create button including overflow", () => {
   const two = computeSandboxPositions([makeSandbox("s1"), makeSandbox("s2")]);
   expect(two.sandboxes).toHaveLength(2);
-  expect(two.createPos).toEqual({ x: 0.525, y: 0.83 });
+  expect(two.createPos).toEqual({ x: 0.535, y: 0.84 });
 
   const seven = computeSandboxPositions(Array.from({ length: 7 }, (_, i) => makeSandbox(`s${i}`)));
   expect(seven.sandboxes).toHaveLength(7);
