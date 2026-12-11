@@ -307,6 +307,21 @@ export function mockApiMiddleware(
   const method = (req.method ?? "GET").toUpperCase();
   const scenario = resolveScenario(req);
 
+  if (method !== "GET" && method !== "HEAD") {
+    const contentType = req.headers["content-type"];
+    const mediaType =
+      typeof contentType === "string" ? contentType.split(";")[0]?.trim().toLowerCase() : "";
+    if (mediaType !== "application/json") {
+      sendJson(res, 415, {
+        error: {
+          code: "unsupported_media_type",
+          message: "request Content-Type must be application/json",
+        },
+      });
+      return;
+    }
+  }
+
   if (path === "/oauth/userinfo" && method === "GET") {
     if (scenario === "signed-out") {
       sendJson(res, 401, { error: "unauthenticated" });

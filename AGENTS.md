@@ -28,4 +28,5 @@ The susu.dev frontend: a static, client-side React 19 + TypeScript SPA built wit
 - **Explore visually early**: Update `dev/mockApi.ts` as needed and preview UI changes in a live browser at both desktop and narrow viewports before hardening tests.
 - **100% coverage**: `rstest.config.ts` enforces 100% statements, branches, functions, and lines across `src/` (excluding `src/index.tsx` and `src/env.d.ts`).
 - **Injectable clients**: Modules in `src/lib/` never throw and accept an optional `fetchFn` for deterministic unit tests.
+- **CORS CSRF header on backend calls**: Every non-`GET`/`HEAD` request to `authsu` (`POST`, `PATCH`, `PUT`, `DELETE`), even without a body (e.g. `.../begin`, `logout`, `DELETE`), must send `Content-Type: application/json` (and `Accept: application/json`). `authsu` enforces `Content-Type: application/json` on unsafe methods as its CSRF defence and answers `415 Unsupported Media Type` otherwise.
 - **Palettes**: All profile and landing UI inherits CSS custom properties from `.landing-stage[data-palette]` (`sumi`, `twilight`, `nocturne`) — never hardcode light-only or dark-only colors.
