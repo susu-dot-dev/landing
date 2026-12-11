@@ -151,6 +151,7 @@ describe("fetchApproval", () => {
     expect(calls[0]?.url).toBe("/api/approval/apr%2F1");
     expect(calls[0]?.init?.method).toBe("GET");
     expect(calls[0]?.init?.credentials).toBe("include");
+    expect(calls[0]?.init?.headers).toEqual({ Accept: "application/json" });
   });
 
   test("handles error codes (both string and nested object), malformed JSON, and network failure", async () => {
@@ -204,6 +205,15 @@ describe("approveApproval", () => {
       "POST /api/approval/apr_1/begin",
       "PATCH /api/approval/apr_1",
     ]);
+    expect(calls[0]?.init?.headers).toEqual({
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    });
+    expect(calls[0]?.init?.body).toBeUndefined();
+    expect(calls[1]?.init?.headers).toEqual({
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    });
     expect(calls[1]?.init?.body).toBe(
       JSON.stringify({ approved: true, credential: { id: "cred-1", type: "public-key" } }),
     );
@@ -302,6 +312,10 @@ describe("rejectApproval", () => {
     expect(result).toEqual({ ok: true, data: { id: "apr_1", status: "rejected" } });
     expect(calls[0]?.url).toBe("/api/approval/apr_1");
     expect(calls[0]?.init?.method).toBe("PATCH");
+    expect(calls[0]?.init?.headers).toEqual({
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    });
     expect(calls[0]?.init?.body).toBe(JSON.stringify({ approved: false }));
   });
 

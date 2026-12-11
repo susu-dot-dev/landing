@@ -189,7 +189,8 @@ async function requestJson(
   payload?: unknown,
 ): Promise<JsonResult> {
   const headers: Record<string, string> = { Accept: "application/json" };
-  if (payload !== undefined) headers["Content-Type"] = "application/json";
+  // authsu enforces Content-Type: application/json on all unsafe methods (even bodyless POSTs) as its CORS CSRF defence.
+  if (method !== "GET" || payload !== undefined) headers["Content-Type"] = "application/json";
 
   let response: Response;
   try {
