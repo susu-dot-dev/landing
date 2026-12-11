@@ -55,3 +55,59 @@ export interface MapController {
   resize(): boolean;
   dispose(): void;
 }
+
+export interface HouseRoomRect {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+export interface HouseRoomCounts {
+  readonly studioAgentCount?: number;
+  readonly atticAgentCount?: number;
+  readonly sandboxMaxAgentCount?: number;
+}
+
+export interface HouseStructure extends HouseRoomCounts {
+  readonly sandboxCount: number;
+  readonly showAttic: boolean;
+}
+
+export interface HouseLayout {
+  readonly width: number;
+  readonly height: number;
+  readonly isMobile: boolean;
+  readonly houseX: number;
+  readonly houseY: number;
+  readonly houseW: number;
+  readonly houseH: number;
+  readonly roofTopY: number;
+  readonly wallThickness: number;
+  readonly beamThickness: number;
+  readonly foundationY: number;
+  readonly foundationH: number;
+  readonly studioRows: number;
+  readonly attic: HouseRoomRect | null;
+  readonly studio: HouseRoomRect;
+  readonly sandboxes: readonly HouseRoomRect[];
+}
+
+export interface HouseOptions extends HouseRoomCounts {
+  palette?: PaletteKey;
+  seed?: number;
+  reducedMotion?: boolean;
+  sandboxCount?: number;
+  showAttic?: boolean;
+  viewportHeight?: number;
+  targetFps?: number;
+}
+
+export interface HouseController {
+  setPalette(key: PaletteKey): void;
+  setReducedMotion(reduced: boolean): void;
+  setStructure(structure: HouseStructure, viewportHeight?: number): HouseLayout;
+  resize(viewportHeight?: number): HouseLayout;
+  getLayout(): HouseLayout;
+  dispose(): void;
+}

@@ -1,6 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router";
+import { PALETTE_STORAGE_KEY, resolveInitialPalette } from "@/components/landing/InkStage";
 import { LoginDialog, type View } from "@/components/landing/LoginDialog";
+import { PALETTE_KEYS, type PaletteKey } from "@/components/landing/types";
+import { AgentHouse } from "@/components/profile/AgentHouse";
 import { ProfileMap, type ProfileMapStatus } from "@/components/profile/ProfileMap";
+import { type Agent, type CreatedAgent, listAllAgents } from "@/lib/agents";
 import {
   type ApiKey,
   type CreatedApiKey,
@@ -52,6 +57,12 @@ async function listAllOrgs(): Promise<Org[]> {
   return result.ok ? result.items : [];
 }
 
+/** Loads all agents owned by the user; returns empty on failure so keys still load. */
+async function loadAgents(): Promise<Agent[]> {
+  const result = await listAllAgents();
+  return result.ok ? result.data : [];
+}
+
 /** Loads all members of the user's primary standard organization. */
 async function listAllMembers(orgId: string): Promise<OrgMember[]> {
   const result = await collectPages(async (cursor) => {
@@ -62,6 +73,13 @@ async function listAllMembers(orgId: string): Promise<OrgMember[]> {
 }
 
 export function Profile() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const view: "map" | "house" = location.pathname === "/agents" ? "house" : "map";
+  const houseFocusAgentId =
+    view === "house" ? new URLSearchParams(location.search).get("agent") : null;
+
+  const [palette, setPalette] = useState<PaletteKey>(() => resolveInitialPalette());
   const [status, setStatus] = useState<ProfileMapStatus>("loading");
   const [authMode, setAuthMode] = useState<View>("login");
   const [authDialogOpen, setAuthDialogOpen] = useState(false);
@@ -70,6 +88,7 @@ export function Profile() {
   const [userOrgId, setUserOrgId] = useState<string | null>(null);
   const [userName, setUserName] = useState<string | null>(null);
   const [keys, setKeys] = useState<ApiKey[]>([]);
+  const [agents, setAgents] = useState<Agent[]>([]);
   const [orgs, setOrgs] = useState<Org[]>([]);
   const [members, setMembers] = useState<OrgMember[]>([]);
   const [logoutError, setLogoutError] = useState<string | null>(null);
@@ -96,7 +115,11 @@ export function Profile() {
       return;
     }
 
-    const [keysResult, loadedOrgs] = await Promise.all([listAllKeys(), listAllOrgs()]);
+    const [keysResult, loadedOrgs, loadedAgents] = await Promise.all([
+      listAllKeys(),
+      listAllOrgs(),
+      loadAgents(),
+    ]);
     if (!mountedRef.current) return;
 
     if (!keysResult.ok) {
@@ -121,6 +144,7 @@ export function Profile() {
     setUserOrgId(session.orgId || null);
     setUserName(session.name);
     setKeys(keysResult.keys);
+    setAgents(loadedAgents);
     setOrgs(loadedOrgs);
     setMembers(loadedMembers);
     setStatus("ready");
@@ -137,6 +161,14 @@ export function Profile() {
 
   const handleKeyUpdated = useCallback((updated: ApiKey) => {
     setKeys((current) => current.map((key) => (key.id === updated.id ? updated : key)));
+  }, []);
+
+  const handleAgentCreated = useCallback((created: CreatedAgent) => {
+    setAgents((current) => [created.agent, ...current]);
+  }, []);
+
+  const handleAgentUpdated = useCallback((updated: Agent) => {
+    setAgents((current) => current.map((agent) => (agent.id === updated.id ? updated : agent)));
   }, []);
 
   const handleOrgUpdated = useCallback((updated: Org) => {
@@ -176,6 +208,7 @@ export function Profile() {
     setUserOrgId(null);
     setUserName(null);
     setKeys([]);
+    setAgents([]);
     setOrgs([]);
     setMembers([]);
     setStatus("signed_out");
@@ -183,13 +216,59 @@ export function Profile() {
     setAuthDialogOpen(false);
   }, []);
 
+  const cyclePalette = useCallback(() => {
+    setPalette((current) => {
+      const next = PALETTE_KEYS[
+        (PALETTE_KEYS.indexOf(current) + 1) % PALETTE_KEYS.length
+      ] as PaletteKey;
+      try {
+        window.sessionStorage.setItem(PALETTE_STORAGE_KEY, next);
+      } catch {
+        // Ignore storage failures in restricted browsing contexts.
+      }
+      return next;
+    });
+  }, []);
+
+  const handleEnterHouse = useCallback(
+    (agentId: string | null = null) => {
+      void navigate(agentId ? `/agents?agent=${encodeURIComponent(agentId)}` : "/agents");
+    },
+    [navigate],
+  );
+
+  const sandboxes = useMemo(() => orgs.filter((org) => org.kind === "sandbox"), [orgs]);
+
+  if (status === "ready" && view === "house") {
+    return (
+      <AgentHouse
+        userName={userName}
+        agents={agents}
+        sandboxes={sandboxes}
+        palette={palette}
+        initialAgentId={houseFocusAgentId}
+        onCyclePalette={cyclePalette}
+        onBackToMap={() => {
+          void navigate("/profile");
+        }}
+        onAgentCreated={handleAgentCreated}
+        onAgentUpdated={handleAgentUpdated}
+        onUnauthenticated={handleUnauthenticated}
+      />
+    );
+  }
+
   return (
     <ProfileMap
       status={status}
+      palette={palette}
+      onCyclePalette={cyclePalette}
+      onEnterHouse={handleEnterHouse}
       userId={userId}
       userOrgId={userOrgId}
       userName={userName}
       keys={keys}
+      agents={agents}
       orgs={orgs}
       members={members}
       errorMessage={KEY_ERROR_MESSAGES[errorCode]}
@@ -204,6 +283,7 @@ export function Profile() {
       }}
       onKeyCreated={handleKeyCreated}
       onKeyUpdated={handleKeyUpdated}
+      onAgentCreated={handleAgentCreated}
       onOrgUpdated={handleOrgUpdated}
       onSandboxCreated={handleSandboxCreated}
       onSandboxDeleted={handleSandboxDeleted}

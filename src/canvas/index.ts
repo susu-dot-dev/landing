@@ -1,4 +1,6 @@
 export { InkCityscape } from "./cityscapeEngine";
+export { InkHouse } from "./houseEngine";
+export { computeHouseLayout, SANDBOX_ROOMS_PER_FLOOR } from "./houseLayout";
 export { IllustratorLettering } from "./letteringEngine";
 export {
   computeMapPinPositions,
@@ -9,6 +11,8 @@ export {
 export {
   CITYSCAPE_PALETTES,
   type CityscapePalette,
+  HOUSE_PALETTES,
+  type HousePalette,
   LETTERING_PALETTES,
   type LetteringPalette,
   MAP_PALETTES,
@@ -19,6 +23,12 @@ export { createRng, type Rng } from "./prng";
 export type {
   CityscapeController,
   CityscapeOptions,
+  HouseController,
+  HouseLayout,
+  HouseOptions,
+  HouseRoomCounts,
+  HouseRoomRect,
+  HouseStructure,
   LetteringController,
   LetteringOptions,
   MapController,

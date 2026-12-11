@@ -2,6 +2,7 @@ import { beforeEach, expect, rs, test } from "@rstest/core";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
+import type { Agent, CreatedAgent } from "@/lib/agents";
 import type { ApiKey, CreatedApiKey } from "@/lib/keys";
 import type { Org, OrgMember } from "@/lib/orgs";
 import type { SessionInfo } from "@/lib/session";
@@ -22,7 +23,63 @@ const mocks = rs.hoisted(() => ({
   deleteSandbox: rs.fn(),
   setMemberAdmin: rs.fn(),
   revokeMember: rs.fn(),
+  listAllAgents: rs.fn(),
+  createAgent: rs.fn(),
+  renameAgent: rs.fn(),
+  revokeAgent: rs.fn(),
   login: rs.fn(),
+}));
+
+rs.mock("@/lib/agents", () => ({
+  AGENT_ERROR_MESSAGES: {
+    unauthenticated: "Your session ended.",
+    unknown: "Something went wrong.",
+  },
+  AGENT_PERMISSIONS: [
+    {
+      id: "pages:read",
+      label: "Read pages",
+      shortLabel: "Read pages",
+      description: "View pages.",
+      target: "app",
+      group: "pages",
+    },
+  ],
+  AGENT_SCOPE_PRESETS: [
+    {
+      id: "standard",
+      label: "Standard",
+      description: "Standard access.",
+      permissions: ["pages:read"],
+    },
+  ],
+  AGENT_SPRITES: [{ id: "courier", label: "Fumi" }],
+  DEFAULT_AGENT_SCOPE_PRESET: "standard",
+  DEFAULT_AGENT_SPRITE: "courier",
+  combineAgentPermissions: (agent: Pick<Agent, "scopes" | "appScopes">) => [
+    ...agent.appScopes,
+    ...agent.scopes,
+  ],
+  isValidAgentName: (name: string) => name.trim().length > 0 && name.trim().length <= 256,
+  matchesAgentQuery: (
+    agent: Pick<Agent, "name" | "scopes" | "appScopes" | "labels">,
+    needle: string,
+  ) => {
+    const q = needle.toLowerCase();
+    return (
+      agent.name.toLowerCase().includes(q) ||
+      agent.scopes.some((s) => s.toLowerCase().includes(q)) ||
+      agent.appScopes.some((s) => s.toLowerCase().includes(q)) ||
+      agent.labels.some((l) => l.toLowerCase().includes(q))
+    );
+  },
+  permissionLabel: (id: string) => id,
+  resolveStandardPermissions: () => ["pages:read"],
+  splitAgentPermissions: (ids: readonly string[]) => ({ scopes: [], appScopes: [...ids] }),
+  listAllAgents: mocks.listAllAgents,
+  createAgent: mocks.createAgent,
+  renameAgent: mocks.renameAgent,
+  revokeAgent: mocks.revokeAgent,
 }));
 
 rs.mock("@/lib/orgs", () => ({
@@ -141,9 +198,14 @@ beforeEach(() => {
   mocks.deleteSandbox.mockReset();
   mocks.setMemberAdmin.mockReset();
   mocks.revokeMember.mockReset();
+  mocks.listAllAgents.mockReset();
+  mocks.createAgent.mockReset();
+  mocks.renameAgent.mockReset();
+  mocks.revokeAgent.mockReset();
   mocks.login.mockReset();
   mocks.listOrgs.mockResolvedValue({ ok: true, data: { orgs: [] } });
   mocks.listMembers.mockResolvedValue({ ok: true, data: { members: [] } });
+  mocks.listAllAgents.mockResolvedValue({ ok: true, data: [] });
 });
 
 test("draws the map immediately while loading, prompts passkey sign-in when unauthenticated, and loads profile after sign-in", async () => {
@@ -263,7 +325,8 @@ test("creates, updates, and handles mid-session unauthenticated errors on Profil
 
   expect(await screen.findByRole("button", { name: /First Key/ })).toBeInTheDocument();
 
-  await userEvent.click(screen.getByRole("button", { name: "+ New API key" }));
+  await userEvent.click(screen.getByRole("button", { name: /^New/ }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "+ New API key" }));
   await userEvent.type(screen.getByLabelText("Key name"), "Second Key");
   await userEvent.click(
     screen.getByRole("dialog").querySelector("button[type='submit']") as HTMLButtonElement,
@@ -480,6 +543,7 @@ test("gracefully falls back when listOrgs or listMembers fails or unmounts durin
   mocks.fetchSession.mockResolvedValue(SESSION);
   mocks.listKeys.mockResolvedValue({ ok: true, data: { keys: [] } });
   mocks.listOrgs.mockResolvedValueOnce({ ok: false, code: "unavailable" });
+  mocks.listAllAgents.mockResolvedValueOnce({ ok: false, code: "unavailable" });
 
   const first = render(
     <MemoryRouter>
@@ -514,4 +578,128 @@ test("gracefully falls back when listOrgs or listMembers fails or unmounts durin
   await waitFor(() => expect(mocks.listMembers).toHaveBeenCalledTimes(2));
   third.unmount();
   await act(async () => membersDef.resolve({ ok: true, data: { members: [] } }));
+});
+
+test("loads, creates, and renames agents on ProfileMap", async () => {
+  const existingAgent: Agent = {
+    id: "ag-1",
+    name: "Claude Code",
+    scopes: ["agent:read"],
+    appScopes: ["pages:read"],
+    status: "active",
+    createdAt: 1700000000,
+    labels: [],
+    profile: { sprite: "courier" },
+  };
+  const created: CreatedAgent = {
+    agent: {
+      ...existingAgent,
+      id: "ag-2",
+      name: "Docs Bot",
+    },
+    key: {
+      id: "k-ag-2",
+      token: "susu_agent_token_123",
+      scopes: ["agent:read"],
+      expiresAt: 1800000000,
+    },
+  };
+
+  mocks.fetchSession.mockResolvedValue(SESSION);
+  mocks.listKeys.mockResolvedValue({ ok: true, data: { keys: [] } });
+  mocks.listAllAgents.mockResolvedValue({ ok: true, data: [existingAgent] });
+  mocks.createAgent.mockResolvedValueOnce({ ok: true, data: created });
+  mocks.renameAgent.mockResolvedValueOnce({
+    ok: true,
+    data: { ...existingAgent, name: "Claude Pro" },
+  });
+
+  render(
+    <MemoryRouter>
+      <Profile />
+    </MemoryRouter>,
+  );
+
+  const layerGroup = await screen.findByRole("group", { name: "Map layers" });
+  await userEvent.click(within(layerGroup).getByRole("button", { name: /Agents/ }));
+  expect(screen.getByRole("button", { name: /Ada's House/ })).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole("button", { name: /^New/ }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "+ New agent" }));
+  await userEvent.type(screen.getByLabelText("Agent name"), "Docs Bot");
+  await userEvent.click(screen.getByRole("button", { name: "Create agent" }));
+  await waitFor(() => expect(screen.getByText("susu_agent_token_123")).toBeInTheDocument());
+  await userEvent.click(screen.getByRole("button", { name: "Done" }));
+
+  // Enter house to inspect and rename Claude Code
+  await userEvent.click(screen.getByRole("button", { name: /Ada's House/ }));
+  expect(screen.getByRole("button", { name: /Docs Bot/ })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: /Claude Code/ }));
+  const agentInspector = screen.getByRole("complementary", { name: "Claude Code" });
+  await userEvent.click(within(agentInspector).getByRole("button", { name: "Rename" }));
+  const input = within(agentInspector).getByLabelText("Agent name");
+  await userEvent.clear(input);
+  await userEvent.type(input, "Claude Pro");
+  await userEvent.click(within(agentInspector).getByRole("button", { name: "Save" }));
+  expect(await screen.findByRole("button", { name: /Claude Pro/ })).toBeInTheDocument();
+
+  // Back to map from AgentHouse
+  await userEvent.click(screen.getByRole("button", { name: "← Back to map" }));
+  expect(await screen.findByRole("group", { name: "Map layers" })).toBeInTheDocument();
+
+  // Clicking bare stage background on ProfileMap delegates palette cycling to Profile
+  const mapStage = document.querySelector(".landing-stage") as HTMLElement;
+  const paletteBefore = mapStage.dataset.palette;
+  await userEvent.click(mapStage);
+  expect(mapStage.dataset.palette).not.toBe(paletteBefore);
+
+  // Searching an agent on ProfileMap and clicking its result pill navigates to /agents?agent=...
+  const searchInput = screen.getByRole("searchbox", {
+    name: "Search API keys, members, agents, or sandboxes",
+  });
+  await userEvent.type(searchInput, "Claude");
+  await userEvent.click(
+    within(screen.getByRole("region", { name: "Matching agents" })).getByRole("button", {
+      name: /Claude Pro/,
+    }),
+  );
+  expect(await screen.findByRole("complementary", { name: "Claude Pro" })).toBeInTheDocument();
+});
+
+test("opens directly in AgentHouse when routed to /agents, focuses ?agent=, and cycles palette", async () => {
+  const agent: Agent = {
+    id: "ag-1",
+    name: "Claude Code",
+    scopes: ["agent:read"],
+    appScopes: ["pages:read"],
+    status: "active",
+    createdAt: 1700000000,
+    labels: [],
+    profile: { sprite: "courier" },
+  };
+  mocks.fetchSession.mockResolvedValue(SESSION);
+  mocks.listKeys.mockResolvedValue({ ok: true, data: { keys: [] } });
+  mocks.listAllAgents.mockResolvedValue({ ok: true, data: [agent] });
+
+  render(
+    <MemoryRouter initialEntries={["/agents?agent=ag-1"]}>
+      <Profile />
+    </MemoryRouter>,
+  );
+
+  expect(await screen.findByText("Ada's House")).toBeInTheDocument();
+  expect(screen.getByRole("complementary", { name: "Claude Code" })).toBeInTheDocument();
+
+  // Clicking bare stage background cycles palette via Profile's cyclePalette
+  const stage = document.querySelector(".landing-stage") as HTMLElement;
+  const initialPalette = stage.dataset.palette;
+  await userEvent.click(stage);
+  expect(stage.dataset.palette).not.toBe(initialPalette);
+
+  // Storage failure during cyclePalette is ignored gracefully
+  const setItemSpy = rs.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("quota");
+  });
+  await userEvent.click(stage);
+  setItemSpy.mockRestore();
 });

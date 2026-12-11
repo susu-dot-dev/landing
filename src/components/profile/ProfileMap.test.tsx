@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import type { MapController, MapOptions } from "@/canvas";
 import { PALETTE_STORAGE_KEY } from "@/components/landing/InkStage";
+import type { Agent, CreatedAgent } from "@/lib/agents";
 import type { ApiKey, CreatedApiKey } from "@/lib/keys";
 import type { Org, OrgMember } from "@/lib/orgs";
 import { ProfileMap } from "./ProfileMap";
@@ -18,6 +19,60 @@ const mocks = rs.hoisted(() => ({
   deleteSandbox: rs.fn(),
   setMemberAdmin: rs.fn(),
   revokeMember: rs.fn(),
+  createAgent: rs.fn(),
+  renameAgent: rs.fn(),
+  revokeAgent: rs.fn(),
+}));
+
+rs.mock("@/lib/agents", () => ({
+  AGENT_ERROR_MESSAGES: {
+    unauthenticated: "Your session ended.",
+    unknown: "Something went wrong.",
+  },
+  AGENT_PERMISSIONS: [
+    {
+      id: "pages:read",
+      label: "Read pages",
+      shortLabel: "Read pages",
+      description: "View pages.",
+      target: "app",
+      group: "pages",
+    },
+  ],
+  AGENT_SCOPE_PRESETS: [
+    {
+      id: "standard",
+      label: "Standard",
+      description: "Standard access.",
+      permissions: ["pages:read"],
+    },
+  ],
+  AGENT_SPRITES: [{ id: "courier", label: "Fumi" }],
+  DEFAULT_AGENT_SCOPE_PRESET: "standard",
+  DEFAULT_AGENT_SPRITE: "courier",
+  combineAgentPermissions: (agent: Pick<Agent, "scopes" | "appScopes">) => [
+    ...agent.appScopes,
+    ...agent.scopes,
+  ],
+  isValidAgentName: (name: string) => name.trim().length > 0 && name.trim().length <= 256,
+  matchesAgentQuery: (
+    agent: Pick<Agent, "name" | "scopes" | "appScopes" | "labels">,
+    needle: string,
+  ) => {
+    const q = needle.toLowerCase();
+    return (
+      agent.name.toLowerCase().includes(q) ||
+      agent.scopes.some((s) => s.toLowerCase().includes(q)) ||
+      agent.appScopes.some((s) => s.toLowerCase().includes(q)) ||
+      agent.labels.some((l) => l.toLowerCase().includes(q))
+    );
+  },
+  permissionLabel: (id: string) => id,
+  resolveStandardPermissions: () => ["pages:read"],
+  splitAgentPermissions: (ids: readonly string[]) => ({ scopes: [], appScopes: [...ids] }),
+  createAgent: mocks.createAgent,
+  renameAgent: mocks.renameAgent,
+  revokeAgent: mocks.revokeAgent,
 }));
 
 rs.mock("@/lib/orgs", () => ({
@@ -93,6 +148,20 @@ function makeKey(overrides: Partial<ApiKey> = {}): ApiKey {
   };
 }
 
+function makeAgent(overrides: Partial<Agent> = {}): Agent {
+  return {
+    id: "ag-1",
+    name: "Claude Code",
+    scopes: ["agent:read"],
+    appScopes: ["pages:read"],
+    status: "active",
+    createdAt: 1700000000,
+    labels: [],
+    profile: { sprite: "courier" },
+    ...overrides,
+  };
+}
+
 function makeFakeMap(): MapController & {
   setReducedMotion: ReturnType<typeof rs.fn>;
   resize: ReturnType<typeof rs.fn>;
@@ -113,11 +182,15 @@ beforeEach(() => {
   mocks.renameKey.mockReset();
   mocks.revokeKey.mockReset();
   mocks.searchDirectory.mockReset();
+  mocks.searchDirectory.mockResolvedValue({ ok: true, data: [] });
   mocks.createSandbox.mockReset();
   mocks.renameOrg.mockReset();
   mocks.deleteSandbox.mockReset();
   mocks.setMemberAdmin.mockReset();
   mocks.revokeMember.mockReset();
+  mocks.createAgent.mockReset();
+  mocks.renameAgent.mockReset();
+  mocks.revokeAgent.mockReset();
   window.sessionStorage.clear();
   mediaListeners = [];
 
@@ -403,11 +476,11 @@ test("toggles API Keys, Show inactive, Agents, and Organizations layers and clea
   await userEvent.click(screen.getByRole("button", { name: "Close key details" }));
   expect(screen.queryByRole("button", { name: "Close key details" })).not.toBeInTheDocument();
 
+  await userEvent.click(screen.getByRole("button", { name: /API Keys/ }));
   await userEvent.click(screen.getByRole("button", { name: /Agents/ }));
-  await userEvent.click(screen.getByRole("button", { name: /Research Agent/ }));
-  expect(screen.getByText("Agent · Coming soon")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Create your first agent/ })).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: /Agents/ }));
-  expect(screen.queryByText("Agent · Coming soon")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Create your first agent/ })).not.toBeInTheDocument();
 
   const layerGroup = screen.getByRole("group", { name: "Map layers" });
   await userEvent.click(within(layerGroup).getByRole("button", { name: /Organization/ }));
@@ -491,7 +564,7 @@ test("supports global cross-layer search across members, sandboxes, and API keys
 
   const layerGroup = screen.getByRole("group", { name: "Map layers" });
   const searchInput = screen.getByRole("searchbox", {
-    name: "Search API keys, members, or sandboxes",
+    name: "Search API keys, members, agents, or sandboxes",
   });
 
   // Submitting empty search is a no-op
@@ -787,7 +860,7 @@ test("cancels stale directory search and closes disappeared sandbox dialog", asy
   );
 
   const searchInput = screen.getByRole("searchbox", {
-    name: "Search API keys, members, or sandboxes",
+    name: "Search API keys, members, agents, or sandboxes",
   });
   await userEvent.type(searchInput, "Te");
   await new Promise((r) => setTimeout(r, 220));
@@ -866,7 +939,8 @@ test("clickable Show inactive keys, New API key, and attached account logout dro
   expect(screen.queryByRole("menuitem", { name: "Log out" })).not.toBeInTheDocument();
 
   // New API key button next to Show inactive keys opens CreateKeyDialog
-  await userEvent.click(screen.getByRole("button", { name: "+ New API key" }));
+  await userEvent.click(screen.getByRole("button", { name: /^New/ }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "+ New API key" }));
   expect(screen.getByRole("dialog", { name: "Create API key" })).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Close create API key dialog" }));
 
@@ -898,7 +972,8 @@ test("creating a key via the map + New API key pin calls onKeyCreated and select
   );
 
   expect(container.querySelectorAll(".profile-soot-sprite").length).toBeGreaterThanOrEqual(4);
-  await userEvent.click(screen.getByRole("button", { name: "+ New API key" }));
+  await userEvent.click(screen.getByRole("button", { name: /^New/ }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "+ New API key" }));
   await userEvent.type(screen.getByLabelText("Key name"), "Build Runner");
   await userEvent.click(
     screen.getByRole("dialog").querySelector("button[type='submit']") as HTMLButtonElement,
@@ -934,7 +1009,8 @@ test("closes the create dialog and discards the secret token when the session en
     </MemoryRouter>,
   );
 
-  await userEvent.click(screen.getByRole("button", { name: "+ New API key" }));
+  await userEvent.click(screen.getByRole("button", { name: /^New/ }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "+ New API key" }));
   await userEvent.type(screen.getByLabelText("Key name"), "Build Runner");
   await userEvent.click(
     screen.getByRole("dialog").querySelector("button[type='submit']") as HTMLButtonElement,
@@ -972,4 +1048,220 @@ test("renders a pin for every key even when there are more keys than map land sl
   );
 
   expect(screen.getAllByRole("button", { name: /Bulk Key \d+/ })).toHaveLength(120);
+});
+
+test("connects Agents layer and global search to AgentHouse with deep-link and create dialog", async () => {
+  const org: Org = {
+    id: "org-1",
+    kind: "standard",
+    name: "Acme Studio",
+    createdBy: "u-1",
+    createdAt: 1700000000,
+    status: "active",
+  };
+  const sandbox: Org = {
+    id: "sbx-1",
+    kind: "sandbox",
+    name: "Staging",
+    createdBy: "u-1",
+    createdAt: 1700000000,
+    expiresAt: Math.floor(Date.now() / 1000) + 86400 * 10,
+    status: "active",
+  };
+  const me: OrgMember = {
+    id: "u-1",
+    orgId: "org-1",
+    name: "Ada",
+    admin: true,
+    status: "active",
+    createdAt: 1700000000,
+  };
+  const activeAgent = makeAgent({
+    id: "ag-1",
+    name: "Claude Code",
+    scopes: ["agent:read"],
+    appScopes: [],
+    labels: ["cli"],
+  });
+  const sandboxedAgent = makeAgent({
+    id: "ag-2",
+    name: "Staging Runner",
+    sandboxId: "sbx-1",
+    scopes: ["agent:read"],
+    appScopes: ["pages:read"],
+  });
+  const revokedAgent = makeAgent({
+    id: "ag-rev",
+    name: "Old Bot",
+    status: "revoked",
+    revokedAt: 1700005000,
+    profile: {},
+  });
+
+  const onAgentCreated = rs.fn();
+  const onEnterHouse = rs.fn();
+  const created: CreatedAgent = {
+    agent: makeAgent({ id: "ag-new", name: "Docs Helper" }),
+    key: { id: "k-ag-new", token: "susu_ag_tok", scopes: ["agent:read"], expiresAt: 1800000000 },
+  };
+  mocks.createAgent.mockResolvedValueOnce({ ok: true, data: created });
+
+  render(
+    <MemoryRouter>
+      <ProfileMap
+        userId="u-1"
+        userOrgId="org-1"
+        userName="Ada"
+        keys={[]}
+        agents={[activeAgent, sandboxedAgent, revokedAgent]}
+        orgs={[org, sandbox]}
+        members={[me]}
+        initialPalette="sumi"
+        createMap={() => makeFakeMap()}
+        onKeyCreated={rs.fn()}
+        onKeyUpdated={rs.fn()}
+        onAgentCreated={onAgentCreated}
+        onEnterHouse={onEnterHouse}
+        onUnauthenticated={rs.fn()}
+        onLogout={rs.fn()}
+      />
+    </MemoryRouter>,
+  );
+
+  const layerGroup = screen.getByRole("group", { name: "Map layers" });
+  const searchInput = screen.getByRole("searchbox", {
+    name: "Search API keys, members, agents, or sandboxes",
+  });
+
+  // Cross-layer search for an agent activates Agents layer, shows "In your house" strip, and Enter calls onEnterHouse
+  await userEvent.type(searchInput, "Claude");
+  expect(within(layerGroup).getByRole("button", { name: /Agents/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(screen.getByRole("region", { name: "Matching agents" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Ada's House/ })).toHaveAttribute(
+    "data-search",
+    "match",
+  );
+  fireEvent.submit(searchInput.closest("form") as HTMLFormElement);
+  expect(onEnterHouse).toHaveBeenLastCalledWith("ag-1");
+
+  // Search for a sandboxed agent and click its search pill -> calls onEnterHouse with ag-2
+  await userEvent.clear(searchInput);
+  await userEvent.type(searchInput, "Staging Runner");
+  await userEvent.click(
+    within(screen.getByRole("region", { name: "Matching agents" })).getByRole("button", {
+      name: /Staging Runner/,
+    }),
+  );
+  expect(onEnterHouse).toHaveBeenLastCalledWith("ag-2");
+
+  // Search for a revoked agent -> pill shows Revoked; no-match search dims House landmark
+  await userEvent.clear(searchInput);
+  await userEvent.type(searchInput, "Old Bot");
+  expect(
+    within(screen.getByRole("region", { name: "Matching agents" })).getByText("Revoked"),
+  ).toBeInTheDocument();
+
+  await userEvent.clear(searchInput);
+  await userEvent.click(
+    within(layerGroup).getByRole("button", {
+      name: /Agents/,
+    }),
+  );
+  await userEvent.type(searchInput, "nomatchxyz");
+  expect(screen.getByRole("button", { name: /Ada's House/ })).toHaveAttribute(
+    "data-search",
+    "dimmed",
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
+
+  // Enter house from Map Legend sub-button, Account menu, Susu Harbor, and Demo YOU inspector
+  await userEvent.click(screen.getByRole("button", { name: "Enter house →" }));
+  expect(onEnterHouse).toHaveBeenLastCalledWith(null);
+
+  await userEvent.click(screen.getByRole("button", { name: "Ada" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Your house (Agents)" }));
+  expect(onEnterHouse).toHaveBeenLastCalledWith(null);
+
+  await userEvent.click(screen.getByRole("button", { name: "Ada profile at Susu Harbor" }));
+  await userEvent.click(screen.getByRole("button", { name: "Enter your house →" }));
+  expect(onEnterHouse).toHaveBeenLastCalledWith(null);
+
+  await userEvent.click(
+    within(layerGroup).getByRole("button", {
+      name: /Organization/,
+    }),
+  );
+  await userEvent.click(screen.getByRole("button", { name: /Ada, Admin/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Enter your house →" }));
+  expect(onEnterHouse).toHaveBeenLastCalledWith(null);
+
+  // Enter on search when Agents layer is off still jumps to a matched agent
+  await userEvent.clear(searchInput);
+  await userEvent.type(searchInput, "Claude");
+  await userEvent.click(
+    within(layerGroup).getByRole("button", {
+      name: /Agents/,
+    }),
+  );
+  fireEvent.submit(searchInput.closest("form") as HTMLFormElement);
+  expect(onEnterHouse).toHaveBeenLastCalledWith("ag-1");
+
+  // Create a new agent via toolbar New menu
+  await userEvent.click(screen.getByRole("button", { name: /^New/ }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "+ New agent" }));
+  await userEvent.type(screen.getByLabelText("Agent name"), "Docs Helper");
+  await userEvent.click(screen.getByRole("button", { name: "Create agent" }));
+  expect(onAgentCreated).toHaveBeenCalledWith(created);
+  await userEvent.click(screen.getByRole("button", { name: "Done" }));
+});
+
+test("shows agent empty-state CTA for zero agents and supports House landmark with only revoked agents", async () => {
+  const onEnterHouse = rs.fn();
+  const { rerender } = render(
+    <MemoryRouter>
+      <ProfileMap
+        userName={null}
+        keys={[]}
+        agents={[]}
+        initialPalette="sumi"
+        createMap={() => makeFakeMap()}
+        onKeyCreated={rs.fn()}
+        onKeyUpdated={rs.fn()}
+        onEnterHouse={onEnterHouse}
+        onUnauthenticated={rs.fn()}
+        onLogout={rs.fn()}
+      />
+    </MemoryRouter>,
+  );
+
+  const layerGroup = screen.getByRole("group", { name: "Map layers" });
+  await userEvent.click(within(layerGroup).getByRole("button", { name: /API Keys/ }));
+  await userEvent.click(within(layerGroup).getByRole("button", { name: /Agents/ }));
+
+  await userEvent.click(screen.getByRole("button", { name: /Create your first agent/ }));
+  expect(screen.getByRole("dialog", { name: "New agent" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Close new agent dialog" }));
+
+  rerender(
+    <MemoryRouter>
+      <ProfileMap
+        userName={null}
+        keys={[]}
+        agents={[makeAgent({ id: "ag-rev", name: "Retired Bot", status: "revoked", profile: {} })]}
+        initialPalette="sumi"
+        createMap={() => makeFakeMap()}
+        onKeyCreated={rs.fn()}
+        onKeyUpdated={rs.fn()}
+        onEnterHouse={onEnterHouse}
+        onUnauthenticated={rs.fn()}
+        onLogout={rs.fn()}
+      />
+    </MemoryRouter>,
+  );
+
+  await userEvent.click(screen.getByRole("button", { name: /Your House/ }));
+  expect(onEnterHouse).toHaveBeenCalledWith(null);
 });

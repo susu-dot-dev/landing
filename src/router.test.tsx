@@ -106,3 +106,11 @@ test("/profile renders the full-page profile route without the fallback layout h
     await screen.findByRole("heading", { level: 1, name: "Sign in to susu.dev" }),
   ).toBeInTheDocument();
 });
+
+test("/agents renders the full-page agents route without the fallback layout header", async () => {
+  renderAt("/agents");
+  expect(screen.getByRole("link", { name: /Back to app\.susu\.dev/ })).toBeInTheDocument();
+  expect(
+    await screen.findByRole("heading", { level: 1, name: "Sign in to susu.dev" }),
+  ).toBeInTheDocument();
+});

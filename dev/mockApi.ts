@@ -101,28 +101,76 @@ const DEMO_OAUTH_REQUEST = {
   expiresAt: Math.floor(Date.now() / 1000) + 600,
 };
 
-const DEMO_AGENTS = [
-  {
-    id: "ag_demo_1",
-    name: "Claude Code",
-    scopes: ["agent:read", "org:read", "directory:read", "sandbox:create", "sandbox:revoke"],
-    appScopes: ["pages:read", "pages:write", "mcp:read", "mcp:write"],
-    status: "active",
-    createdAt: 1732800000,
-    labels: [],
-    profile: { sprite: "courier" },
-  },
-  {
-    id: "ag_demo_2",
-    name: "Researcher",
-    scopes: ["agent:read", "org:read"],
-    appScopes: ["pages:read", "mcp:read"],
-    status: "active",
-    createdAt: 1732803600,
-    labels: [],
-    profile: { sprite: "blazer" },
-  },
-];
+interface MockAgent {
+  id: string;
+  name: string;
+  scopes: string[];
+  appScopes: string[];
+  status: "active" | "revoked";
+  revokedAt?: number;
+  createdAt: number;
+  labels: string[];
+  sandboxId?: string;
+  profile: { sprite?: string };
+}
+
+function createInitialAgents(): MockAgent[] {
+  return [
+    {
+      id: "ag_demo_1",
+      name: "Claude Code",
+      scopes: ["agent:read", "org:read", "directory:read", "sandbox:create", "sandbox:revoke"],
+      appScopes: ["pages:read", "pages:write", "mcp:read", "mcp:write"],
+      status: "active",
+      createdAt: NOW_SECONDS - 42 * DAY_SECONDS,
+      labels: ["cli"],
+      profile: { sprite: "courier" },
+    },
+    {
+      id: "ag_demo_2",
+      name: "Researcher",
+      scopes: ["agent:read", "org:read"],
+      appScopes: ["pages:read", "mcp:read"],
+      status: "active",
+      createdAt: NOW_SECONDS - 18 * DAY_SECONDS,
+      labels: [],
+      profile: { sprite: "blazer" },
+    },
+    {
+      id: "ag_demo_3",
+      name: "Staging Runner",
+      scopes: ["agent:read", "org:read"],
+      appScopes: ["pages:read", "pages:write"],
+      status: "active",
+      createdAt: NOW_SECONDS - 4 * DAY_SECONDS,
+      labels: ["ci"],
+      sandboxId: "org_sbx_1",
+      profile: { sprite: "cape" },
+    },
+    {
+      id: "ag_demo_5",
+      name: "QA Sweeper",
+      scopes: ["agent:read"],
+      appScopes: ["pages:read"],
+      status: "active",
+      createdAt: NOW_SECONDS - 2 * DAY_SECONDS,
+      labels: ["qa"],
+      sandboxId: "org_sbx_3",
+      profile: { sprite: "sari" },
+    },
+    {
+      id: "ag_demo_4",
+      name: "Old Triage Bot",
+      scopes: ["agent:read"],
+      appScopes: ["pages:read"],
+      status: "revoked",
+      createdAt: NOW_SECONDS - 90 * DAY_SECONDS,
+      revokedAt: NOW_SECONDS - 10 * DAY_SECONDS,
+      labels: [],
+      profile: { sprite: "coat" },
+    },
+  ];
+}
 
 const NOW_SECONDS = Math.floor(Date.now() / 1000);
 const DAY_SECONDS = 86400;
@@ -173,6 +221,24 @@ function createInitialOrgs(): MockOrg[] {
       createdBy: "user_demo",
       createdAt: NOW_SECONDS - 18 * DAY_SECONDS,
       expiresAt: NOW_SECONDS + 12 * DAY_SECONDS,
+      status: "active",
+    },
+    {
+      id: "org_sbx_3",
+      kind: "sandbox",
+      name: "QA Lab",
+      createdBy: "user_demo",
+      createdAt: NOW_SECONDS - 9 * DAY_SECONDS,
+      expiresAt: NOW_SECONDS + 21 * DAY_SECONDS,
+      status: "active",
+    },
+    {
+      id: "org_sbx_4",
+      kind: "sandbox",
+      name: "Release Prep",
+      createdBy: "user_demo",
+      createdAt: NOW_SECONDS - 2 * DAY_SECONDS,
+      expiresAt: NOW_SECONDS + 28 * DAY_SECONDS,
       status: "active",
     },
   ];
@@ -264,6 +330,7 @@ function createInitialMembers(): MockMember[] {
   ];
 }
 
+let mockAgents: MockAgent[] = createInitialAgents();
 let mockOrgs: MockOrg[] = createInitialOrgs();
 let mockMembers: MockMember[] = createInitialMembers();
 
@@ -365,13 +432,109 @@ export function mockApiMiddleware(
 
   if (path === "/api/agent" && method === "GET") {
     if (scenario === "signed-out") {
-      sendJson(res, 401, { error: "unauthenticated" });
+      sendJson(res, 401, { error: { code: "unauthenticated" } });
     } else if (scenario === "agents-error") {
-      sendJson(res, 500, { error: "unavailable" });
+      sendJson(res, 500, { error: { code: "unavailable" } });
     } else {
-      sendJson(res, 200, { agents: scenario === "empty" ? [] : DEMO_AGENTS });
+      sendJson(res, 200, { agents: scenario === "empty" ? [] : mockAgents });
     }
     return;
+  }
+
+  if (path === "/api/agent" && method === "POST") {
+    if (scenario === "signed-out") {
+      sendJson(res, 401, { error: { code: "unauthenticated" } });
+      return;
+    }
+    void readJsonBody(req).then((body) => {
+      const name = typeof body.name === "string" ? body.name.trim() : "";
+      if (name.length === 0 || name.length > 256) {
+        sendJson(res, 400, { error: { code: "invalid_agent_name" } });
+        return;
+      }
+      const now = Math.floor(Date.now() / 1000);
+      const scopes = Array.isArray(body.scopes)
+        ? body.scopes.filter((s): s is string => typeof s === "string")
+        : ["agent:read", "org:read", "directory:read"];
+      const appScopes = Array.isArray(body.appScopes)
+        ? body.appScopes.filter((s): s is string => typeof s === "string")
+        : [];
+      const sprite =
+        typeof body.profile === "object" &&
+        body.profile !== null &&
+        typeof (body.profile as Record<string, unknown>).sprite === "string"
+          ? ((body.profile as Record<string, unknown>).sprite as string)
+          : "courier";
+      const sandboxId =
+        typeof body.sandboxId === "string" && body.sandboxId !== "" ? body.sandboxId : undefined;
+      const created: MockAgent = {
+        id: `ag_demo_${now}`,
+        name,
+        scopes,
+        appScopes,
+        status: "active",
+        createdAt: now,
+        labels: [],
+        ...(sandboxId !== undefined ? { sandboxId } : {}),
+        profile: { sprite },
+      };
+      mockAgents = [created, ...mockAgents];
+      sendJson(res, 201, {
+        agent: created,
+        key: {
+          id: `key_ag_${now}`,
+          token: `susu_agent_mock_${now}_preview_only`,
+          scopes,
+          expiresAt: now + 90 * DAY_SECONDS,
+        },
+      });
+    });
+    return;
+  }
+
+  const agentItemMatch = /^\/api\/agent\/([^/]+)$/.exec(path);
+  if (agentItemMatch) {
+    if (scenario === "signed-out") {
+      sendJson(res, 401, { error: { code: "unauthenticated" } });
+      return;
+    }
+    const agentId = decodeURIComponent(agentItemMatch[1] ?? "");
+    const existing = mockAgents.find((item) => item.id === agentId);
+    if (!existing) {
+      sendJson(res, 404, { error: { code: "agent_not_found" } });
+      return;
+    }
+    if (method === "GET") {
+      sendJson(res, 200, existing);
+      return;
+    }
+    if (method === "PATCH") {
+      if (existing.status === "revoked") {
+        sendJson(res, 409, { error: { code: "agent_revoked" } });
+        return;
+      }
+      void readJsonBody(req).then((body) => {
+        const name = typeof body.name === "string" ? body.name.trim() : "";
+        if (name.length === 0 || name.length > 256) {
+          sendJson(res, 400, { error: { code: "invalid_agent_name" } });
+          return;
+        }
+        const updated: MockAgent = { ...existing, name };
+        mockAgents = mockAgents.map((item) => (item.id === agentId ? updated : item));
+        sendJson(res, 200, updated);
+      });
+      return;
+    }
+    if (method === "DELETE") {
+      const updated: MockAgent = {
+        ...existing,
+        status: "revoked",
+        revokedAt: existing.revokedAt ?? Math.floor(Date.now() / 1000),
+      };
+      mockAgents = mockAgents.map((item) => (item.id === agentId ? updated : item));
+      sendJson(res, 200, updated);
+      return;
+    }
   }
 
   if (path === "/api/key" && method === "GET") {

@@ -1,25 +1,16 @@
-import type { SootVariant } from "@/components/landing/InkStage";
+import { type AgentProfile, isSootVariant } from "./agentPermissions";
 import { apiUrl } from "./api";
-import { ADMIN_KEY_SCOPES, USER_KEY_SCOPES, type UserKeyScope } from "./keys";
+
+export * from "./agentPermissions";
 
 /**
- * Client for authsu's agent endpoints (`/api/agent`) and unified permission metadata for the
- * OAuth consent screen.
- *
- * authsu stores an agent's Pages/MCP scopes (`appScopes`) and authsu API scopes (`scopes`) in
- * two separate lists. Here they are presented as one unified permission catalog so users never
- * have to reason about which backend owns a capability; `splitAgentPermissions` partitions the
- * selection back into `{ scopes, appScopes }` when submitting to authsu.
+ * Client for authsu's agent endpoints (`/api/agent`).
  *
  * Uses the HttpOnly `__Host-session` cookie (`credentials: "include"`). Nothing here throws,
  * and `fetchFn` is injectable for tests.
  */
 
 export type AgentStatus = "active" | "revoked";
-
-export interface AgentProfile {
-  sprite?: SootVariant;
-}
 
 export interface Agent {
   id: string;
@@ -34,296 +25,64 @@ export interface Agent {
   profile: AgentProfile;
 }
 
-export interface AgentSpriteOption {
-  id: SootVariant;
-  label: string;
-}
-
-export const DEFAULT_AGENT_SPRITE: SootVariant = "courier";
-
-export const AGENT_SPRITES: readonly AgentSpriteOption[] = [
-  { id: "courier", label: "Fumi" },
-  { id: "blazer", label: "Kuro" },
-  { id: "cape", label: "Maya" },
-  { id: "coat", label: "Sumi" },
-  { id: "nehru", label: "Kavi" },
-  { id: "sari", label: "Tara" },
-];
-
-const SOOT_VARIANTS: ReadonlySet<string> = new Set(AGENT_SPRITES.map((s) => s.id));
-
-export function isSootVariant(value: unknown): value is SootVariant {
-  return typeof value === "string" && SOOT_VARIANTS.has(value);
-}
-
-/**
- * All authsu scopes (`internal/scope/scope.go`), including admin-only scopes (the role gates
- * admin endpoints at request time).
- */
-export const AGENT_SCOPES: readonly UserKeyScope[] = [
-  ...USER_KEY_SCOPES,
-  {
-    id: "member:revoke",
-    label: "Revoke members",
-    description: "Revoke accounts belonging to an organization you administer.",
-  },
-  ...ADMIN_KEY_SCOPES,
-];
-
-/**
- * All Pages / App resource scopes (`internal/audience/audience.go`, `appScopes()`).
- */
-export const APP_SCOPES: readonly UserKeyScope[] = [
-  {
-    id: "pages:read",
-    label: "Read pages",
-    description: "View and search pages you have access to.",
-  },
-  {
-    id: "pages:write",
-    label: "Edit pages",
-    description: "Create and update pages.",
-  },
-  {
-    id: "pages:share",
-    label: "Share pages",
-    description: "Change who a page is shared with.",
-  },
-  {
-    id: "mcp:read",
-    label: "Read via MCP",
-    description: "Read pages and context through MCP tools.",
-  },
-  {
-    id: "mcp:write",
-    label: "Write via MCP",
-    description: "Create and edit content through MCP tools.",
-  },
-];
-
-export type AgentPermissionTarget = "app" | "auth";
-export type AgentPermissionGroupId = "pages" | "workspace" | "org" | "advanced";
-
-export interface AgentPermission {
-  id: string;
-  label: string;
-  shortLabel: string;
-  description: string;
-  target: AgentPermissionTarget;
-  group: AgentPermissionGroupId;
-}
-
-export interface AgentPermissionGroup {
-  id: AgentPermissionGroupId;
-  label: string;
-  advanced?: boolean;
-}
-
-export const AGENT_PERMISSION_GROUPS: readonly AgentPermissionGroup[] = [
-  { id: "pages", label: "Pages & tools" },
-  { id: "workspace", label: "Sandboxes & agents" },
-  { id: "org", label: "Organization" },
-  { id: "advanced", label: "Advanced account access", advanced: true },
-];
-
-const WORKSPACE_AUTH_SCOPES = new Set([
-  "sandbox:create",
-  "sandbox:revoke",
-  "agent:read",
-  "agent:create",
-]);
-
-const ORG_AUTH_SCOPES = new Set(["org:read", "directory:read"]);
-
-const SHORT_LABELS: Readonly<Record<string, string>> = {
-  "pages:read": "Read pages",
-  "pages:write": "Edit pages",
-  "pages:share": "Share pages",
-  "mcp:read": "MCP read",
-  "mcp:write": "MCP write",
-  "sandbox:create": "Create sandboxes",
-  "sandbox:revoke": "Delete sandboxes",
-  "agent:read": "Inspect agents",
-  "agent:create": "Spawn agents",
-  "agent:update": "Update agents",
-  "agent:revoke": "Revoke agents",
-  "org:read": "Read orgs",
-  "org:update": "Update orgs",
-  "directory:read": "Look up people",
-  "member:read": "Read members",
-  "member:update": "Update members",
-  "member:revoke": "Revoke members",
-  "key:read": "Read API keys",
-  "key:create": "Create API keys",
-  "key:update": "Update API keys",
-  "key:revoke": "Revoke API keys",
-  "grant:read": "Read grants",
-  "grant:revoke": "Revoke grants",
-  "invitation:read": "Read invitations",
-  "invitation:create": "Create invitations",
-  "invitation:update": "Update invitations",
-  "invitation:revoke": "Revoke invitations",
-  "user:read": "Read users",
-  "user:revoke": "Revoke users",
-  profile: "Profile info",
-  email: "Email address",
-};
-
-function groupForAuthScope(id: string): AgentPermissionGroupId {
-  if (WORKSPACE_AUTH_SCOPES.has(id)) return "workspace";
-  if (ORG_AUTH_SCOPES.has(id)) return "org";
-  return "advanced";
-}
-
-/**
- * Unified list of every permission an agent can hold, spanning both Pages (`app`) and authsu
- * (`auth`) scopes.
- */
-export const AGENT_PERMISSIONS: readonly AgentPermission[] = [
-  ...APP_SCOPES.map(
-    (scope): AgentPermission => ({
-      ...scope,
-      shortLabel: SHORT_LABELS[scope.id] as string,
-      target: "app",
-      group: "pages",
-    }),
-  ),
-  ...AGENT_SCOPES.map(
-    (scope): AgentPermission => ({
-      ...scope,
-      shortLabel: SHORT_LABELS[scope.id] as string,
-      target: "auth",
-      group: groupForAuthScope(scope.id),
-    }),
-  ),
-];
-
-const PERMISSION_BY_ID: ReadonlyMap<string, AgentPermission> = new Map(
-  AGENT_PERMISSIONS.map((permission) => [permission.id, permission]),
-);
-
-/** Human-readable short label for a scope or permission ID. */
-export function permissionLabel(id: string): string {
-  return PERMISSION_BY_ID.get(id)?.shortLabel ?? SHORT_LABELS[id] ?? id;
-}
-
-/** Partitions a unified permission selection into authsu `scopes` and Pages `appScopes`. */
-export function splitAgentPermissions(ids: readonly string[]): {
-  scopes: string[];
-  appScopes: string[];
-} {
-  const chosen = new Set(ids);
-  const scopes: string[] = [];
-  const appScopes: string[] = [];
-  for (const permission of AGENT_PERMISSIONS) {
-    if (!chosen.has(permission.id)) continue;
-    if (permission.target === "app") {
-      appScopes.push(permission.id);
-    } else {
-      scopes.push(permission.id);
-    }
-  }
-  return { scopes, appScopes };
-}
-
-/** Combines an agent's app and authsu scopes into one deduplicated list for display. */
-export function combineAgentPermissions(agent: Pick<Agent, "scopes" | "appScopes">): string[] {
-  const seen = new Set<string>();
-  const combined: string[] = [];
-  for (const id of [...agent.appScopes, ...agent.scopes]) {
-    if (seen.has(id)) continue;
-    seen.add(id);
-    combined.push(id);
-  }
-  return combined;
-}
-
-/**
- * Returns requested scopes from an OAuth request that are agent-bounded (known in
- * `AGENT_PERMISSIONS`, excluding OIDC claims like `profile`/`email`) and missing from `agent`.
- */
-export function missingRequestedPermissions(
-  agent: Pick<Agent, "scopes" | "appScopes">,
-  requestedScopes: readonly string[],
-): string[] {
-  const held = new Set([...agent.appScopes, ...agent.scopes]);
-  const missing: string[] = [];
-  for (const scope of requestedScopes) {
-    if (PERMISSION_BY_ID.has(scope) && !held.has(scope) && !missing.includes(scope)) {
-      missing.push(scope);
-    }
-  }
-  return missing;
-}
-
-export type AgentScopePresetId = "standard" | "read_only";
-
-export interface AgentScopePreset {
-  id: AgentScopePresetId;
-  label: string;
-  description: string;
-  permissions: readonly string[];
-}
-
-export const DEFAULT_AGENT_SCOPE_PRESET: AgentScopePresetId = "standard";
-
-export const STANDARD_AGENT_PERMISSIONS: readonly string[] = [
-  "pages:read",
-  "pages:write",
-  "mcp:read",
-  "mcp:write",
-  "sandbox:create",
-  "sandbox:revoke",
-  "agent:read",
-  "agent:create",
-  "org:read",
-  "directory:read",
-];
-
-export const READ_ONLY_AGENT_PERMISSIONS: readonly string[] = [
-  "pages:read",
-  "mcp:read",
-  "agent:read",
-  "org:read",
-  "directory:read",
-];
-
-export const AGENT_SCOPE_PRESETS: readonly AgentScopePreset[] = [
-  {
-    id: "standard",
-    label: "Standard",
-    description: "Read and edit pages, use MCP tools, and manage sandboxes.",
-    permissions: STANDARD_AGENT_PERMISSIONS,
-  },
-  {
-    id: "read_only",
-    label: "Read-only",
-    description: "Inspect pages, agents, and people in your organization without making changes.",
-    permissions: READ_ONLY_AGENT_PERMISSIONS,
-  },
-];
-
-/**
- * Resolves the permissions for the Standard preset, unioning in any non-advanced agent permissions
- * explicitly requested by the OAuth client (e.g. `pages:share`) so the new agent works out of
- * the box without auto-granting advanced account scopes.
- */
-export function resolveStandardPermissions(requestedScopes: readonly string[] = []): string[] {
-  const selected = new Set<string>(STANDARD_AGENT_PERMISSIONS);
-  for (const scope of requestedScopes) {
-    const permission = PERMISSION_BY_ID.get(scope);
-    if (permission && permission.group !== "advanced") {
-      selected.add(scope);
-    }
-  }
-  return AGENT_PERMISSIONS.filter((permission) => selected.has(permission.id)).map(
-    (permission) => permission.id,
+/** Case-insensitive substring match across an agent's name, scopes, and labels. */
+export function matchesAgentQuery(
+  agent: Pick<Agent, "name" | "scopes" | "appScopes" | "labels">,
+  needle: string,
+): boolean {
+  const q = needle.toLowerCase();
+  return (
+    agent.name.toLowerCase().includes(q) ||
+    agent.scopes.some((s) => s.toLowerCase().includes(q)) ||
+    agent.appScopes.some((s) => s.toLowerCase().includes(q)) ||
+    agent.labels.some((l) => l.toLowerCase().includes(q))
   );
 }
 
-export type AgentErrorCode = "unauthenticated" | "unavailable" | "network" | "unknown";
+export type AgentErrorCode =
+  | "unauthenticated"
+  | "agent_not_found"
+  | "agent_limit_reached"
+  | "agent_revoked"
+  | "invalid_agent_name"
+  | "sandbox_not_found"
+  | "unavailable"
+  | "network"
+  | "unknown";
+
+export const AGENT_ERROR_MESSAGES: Record<AgentErrorCode, string> = {
+  unauthenticated: "Your session ended. Sign in again to manage agents.",
+  agent_not_found: "That agent could not be found.",
+  agent_limit_reached: "You've reached the agent limit. Delete an unused agent and try again.",
+  agent_revoked: "This agent has been deleted and can no longer be changed.",
+  invalid_agent_name: "Enter a name between 1 and 256 characters without control characters.",
+  sandbox_not_found: "That sandbox is no longer available.",
+  unavailable: "Agents aren't available right now. Please try again in a moment.",
+  network: "Can't reach the server. Check your connection and try again.",
+  unknown: "Something went wrong. Please try again.",
+};
 
 export type AgentResult<T> = { ok: true; data: T } | { ok: false; code: AgentErrorCode };
+
+export interface CreatedAgentKey {
+  id: string;
+  token: string;
+  scopes: string[];
+  expiresAt: number;
+}
+
+export interface CreatedAgent {
+  agent: Agent;
+  key: CreatedAgentKey;
+}
+
+export interface CreateAgentInput {
+  name: string;
+  scopes?: string[];
+  appScopes?: string[];
+  profile?: AgentProfile;
+  sandboxId?: string;
+}
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional check for ASCII control chars
 const ASCII_CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
@@ -346,8 +105,27 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function classifyAgentError(status: number): AgentErrorCode {
-  if (status === 401) return "unauthenticated";
+const KNOWN_SERVER_ERROR_CODES = new Set<AgentErrorCode>([
+  "unauthenticated",
+  "agent_not_found",
+  "agent_limit_reached",
+  "agent_revoked",
+  "invalid_agent_name",
+  "sandbox_not_found",
+]);
+
+function extractErrorCode(body: unknown): string | undefined {
+  if (!isObject(body)) return undefined;
+  const nested = isObject(body.error) ? body.error.code : undefined;
+  if (typeof nested === "string") return nested;
+  return typeof body.code === "string" ? body.code : undefined;
+}
+
+function classifyAgentError(status: number, code?: string): AgentErrorCode {
+  if (status === 401 || code === "unauthenticated") return "unauthenticated";
+  if (code !== undefined && KNOWN_SERVER_ERROR_CODES.has(code as AgentErrorCode)) {
+    return code as AgentErrorCode;
+  }
   if (status >= 500) return "unavailable";
   return "unknown";
 }
@@ -388,6 +166,59 @@ function parseAgent(value: unknown): Agent | null {
   return parsed;
 }
 
+function parseCreatedAgentKey(value: unknown): CreatedAgentKey | null {
+  if (!isObject(value)) return null;
+  const { id, token, scopes, expiresAt } = value;
+  if (
+    typeof id !== "string" ||
+    typeof token !== "string" ||
+    !Array.isArray(scopes) ||
+    !scopes.every((s) => typeof s === "string") ||
+    typeof expiresAt !== "number"
+  ) {
+    return null;
+  }
+  return { id, token, scopes, expiresAt };
+}
+
+type JsonResult = { kind: "ok"; body: unknown } | { kind: "error"; code: AgentErrorCode };
+
+async function requestJson(
+  fetchFn: typeof fetch,
+  path: string,
+  init: { method: string; body?: unknown },
+): Promise<JsonResult> {
+  let response: Response;
+  try {
+    const headers: Record<string, string> = { Accept: "application/json" };
+    if (init.body !== undefined) {
+      headers["Content-Type"] = "application/json";
+    }
+    response = await fetchFn(apiUrl(path), {
+      method: init.method,
+      headers,
+      credentials: "include",
+      cache: "no-store",
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    });
+  } catch {
+    return { kind: "error", code: "network" };
+  }
+
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    body = undefined;
+  }
+
+  if (response.ok) return { kind: "ok", body };
+  return {
+    kind: "error",
+    code: classifyAgentError(response.status, extractErrorCode(body)),
+  };
+}
+
 export interface AgentListPage {
   agents: Agent[];
   next?: string;
@@ -404,29 +235,10 @@ export async function listAgents(
   const query = params.toString();
   const path = query ? `/api/agent?${query}` : "/api/agent";
 
-  let response: Response;
-  try {
-    response = await fetchFn(apiUrl(path), {
-      method: "GET",
-      headers: { Accept: "application/json" },
-      credentials: "include",
-      cache: "no-store",
-    });
-  } catch {
-    return { ok: false, code: "network" };
-  }
+  const result = await requestJson(fetchFn, path, { method: "GET" });
+  if (result.kind === "error") return { ok: false, code: result.code };
 
-  let body: unknown;
-  try {
-    body = await response.json();
-  } catch {
-    body = undefined;
-  }
-
-  if (!response.ok) {
-    return { ok: false, code: classifyAgentError(response.status) };
-  }
-
+  const body = result.body;
   if (!isObject(body) || !Array.isArray(body.agents)) {
     return { ok: false, code: "unknown" };
   }
@@ -459,4 +271,58 @@ export async function listAllAgents(
     if (cursor === undefined) break;
   }
   return { ok: true, data: agents };
+}
+
+/** POST /api/agent — creates a new agent and returns it alongside its one-time API key. */
+export async function createAgent(
+  input: CreateAgentInput,
+  fetchFn: typeof fetch = (...args) => fetch(...args),
+): Promise<AgentResult<CreatedAgent>> {
+  const payload: Record<string, unknown> = { name: input.name.trim() };
+  if (input.scopes !== undefined) payload.scopes = input.scopes;
+  if (input.appScopes !== undefined) payload.appScopes = input.appScopes;
+  if (input.profile !== undefined) payload.profile = input.profile;
+  if (input.sandboxId !== undefined) payload.sandboxId = input.sandboxId;
+
+  const result = await requestJson(fetchFn, "/api/agent", { method: "POST", body: payload });
+  if (result.kind === "error") return { ok: false, code: result.code };
+
+  const body = result.body;
+  if (!isObject(body)) return { ok: false, code: "unknown" };
+  const agent = parseAgent(body.agent);
+  const key = parseCreatedAgentKey(body.key);
+  if (!agent || !key) return { ok: false, code: "unknown" };
+  return { ok: true, data: { agent, key } };
+}
+
+/** PATCH /api/agent/{id} — renames an active agent. */
+export async function renameAgent(
+  id: string,
+  name: string,
+  fetchFn: typeof fetch = (...args) => fetch(...args),
+): Promise<AgentResult<Agent>> {
+  const result = await requestJson(fetchFn, `/api/agent/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: { name: name.trim() },
+  });
+  if (result.kind === "error") return { ok: false, code: result.code };
+
+  const agent = parseAgent(result.body);
+  if (!agent) return { ok: false, code: "unknown" };
+  return { ok: true, data: agent };
+}
+
+/** DELETE /api/agent/{id} — revokes an agent and its API keys. */
+export async function revokeAgent(
+  id: string,
+  fetchFn: typeof fetch = (...args) => fetch(...args),
+): Promise<AgentResult<Agent>> {
+  const result = await requestJson(fetchFn, `/api/agent/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+  if (result.kind === "error") return { ok: false, code: result.code };
+
+  const agent = parseAgent(result.body);
+  if (!agent) return { ok: false, code: "unknown" };
+  return { ok: true, data: agent };
 }
