@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { PaletteKey } from "@/components/landing/types";
 import { PictureAvatar } from "./PictureAvatar";
-import { describePictureSelection, PicturePicker, type PictureSelection } from "./PicturePicker";
+import { PicturePicker, type PictureSelection } from "./PicturePicker";
 
 export interface AppearanceFieldProps {
   fieldsetClassName: string;
@@ -10,8 +10,8 @@ export interface AppearanceFieldProps {
   palette: PaletteKey;
   nameHint?: string;
   imgClassName?: string;
-  titleText?: string;
-  subtitleText?: string;
+  titleText: string;
+  subtitleText: string;
   expanded: boolean;
   syncKey: number;
   disabled?: boolean;
@@ -44,13 +44,12 @@ export function AppearanceField({
   onUnauthenticated,
   drawerHeader,
 }: AppearanceFieldProps) {
-  const summary = describePictureSelection(selection);
   const picture = selection.kind === "descriptor" ? selection.value : null;
-  const previewSrc = selection.kind === "descriptor" ? (selection.previewUrl ?? null) : null;
+  const previewSrc = selection.kind === "none" ? null : (selection.previewUrl ?? null);
 
   return (
     <fieldset className={fieldsetClassName}>
-      <legend className="landing-field-label">Appearance</legend>
+      <legend className="landing-field-label">Picture</legend>
       <div className="picture-appearance-bar">
         <div className="picture-appearance-preview">
           <PictureAvatar
@@ -62,8 +61,8 @@ export function AppearanceField({
             imgClassName={imgClassName}
           />
           <div className="picture-appearance-meta">
-            <span className="picture-appearance-title">{titleText ?? summary.title}</span>
-            <span className="picture-appearance-subtitle">{subtitleText ?? summary.subtitle}</span>
+            <span className="picture-appearance-title">{titleText}</span>
+            <span className="picture-appearance-subtitle">{subtitleText}</span>
           </div>
         </div>
         <div className="picture-appearance-actions">
@@ -86,20 +85,18 @@ export function AppearanceField({
           </button>
         </div>
       </div>
-      {expanded && (
-        <div className="picture-appearance-drawer">
-          {drawerHeader}
-          <PicturePicker
-            key={syncKey}
-            initialPicture={previewSrc ?? picture ?? defaultPicture}
-            palette={palette}
-            nameHint={nameHint}
-            disabled={disabled}
-            onSelectionChange={onSelectionChange}
-            onUnauthenticated={onUnauthenticated}
-          />
-        </div>
-      )}
+      <div className="picture-appearance-drawer" hidden={!expanded}>
+        {drawerHeader}
+        <PicturePicker
+          key={syncKey}
+          initialPicture={previewSrc ?? picture ?? defaultPicture}
+          palette={palette}
+          nameHint={nameHint}
+          disabled={disabled}
+          onSelectionChange={onSelectionChange}
+          onUnauthenticated={onUnauthenticated}
+        />
+      </div>
     </fieldset>
   );
 }

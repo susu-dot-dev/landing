@@ -310,7 +310,7 @@ export function Approve() {
         {state.kind === "missing" && (
           <>
             <p role="alert" className="landing-dialog-alert">
-              Missing approval ID. Open the full link from the requester.
+              Missing approval ID. Open the full link from the CLI or app that started this request.
             </p>
             <div className="approval-footer-links">
               <Link to="/profile" className="landing-dialog-link">

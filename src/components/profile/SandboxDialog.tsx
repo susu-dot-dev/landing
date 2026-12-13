@@ -64,24 +64,38 @@ export function SandboxDialog({
 
   useEffect(() => {
     mountedRef.current = true;
-    const dialog = dialogRef.current as HTMLDialogElement;
-    if (typeof dialog.showModal === "function") {
-      dialog.showModal();
-    } else {
-      dialog.setAttribute("open", "");
-    }
-    if (mode.kind === "create") {
+    const dialog = dialogRef.current;
+    if (mode.kind === "create" && dialog) {
+      if (typeof dialog.showModal === "function") {
+        dialog.showModal();
+      } else {
+        dialog.setAttribute("open", "");
+      }
       queueMicrotask(() => nameInputRef.current?.focus());
     }
     return () => {
       mountedRef.current = false;
-      if (typeof dialog.close === "function") {
-        dialog.close();
-      } else {
-        dialog.removeAttribute("open");
+      if (mode.kind === "create" && dialog) {
+        if (typeof dialog.close === "function") {
+          dialog.close();
+        } else {
+          dialog.removeAttribute("open");
+        }
       }
     };
   }, [mode.kind]);
+
+  useEffect(() => {
+    if (mode.kind !== "detail") return;
+    const handleDetailKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape" && document.querySelector("dialog[open]") === null) {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleDetailKeyDown);
+    return () => window.removeEventListener("keydown", handleDetailKeyDown);
+  }, [mode.kind, onClose]);
 
   useEffect(() => {
     if (prevKeyRef.current === modeKey) return;
@@ -254,7 +268,7 @@ export function SandboxDialog({
                 />
                 {showNameHint && (
                   <span className="landing-field-hint">
-                    Enter a sandbox name between 1 and 256 characters without control characters.
+                    Please enter a shorter, plain sandbox name without invisible characters.
                   </span>
                 )}
               </div>
@@ -302,15 +316,8 @@ export function SandboxDialog({
   const canRename = org.status === "active";
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="landing-dialog profile-key-dialog"
-      aria-labelledby={titleId}
-      onCancel={handleCancel}
-      onKeyDown={handleKeyDown}
-      onClick={handleBackdropClick}
-    >
-      <div className="landing-dialog-sheet">
+    <div className="profile-inspector-dock profile-ui-reveal">
+      <aside className="landing-dialog-sheet profile-inspector" aria-labelledby={titleId}>
         <div className="landing-dialog-topbar">
           <span className="landing-dialog-brand" aria-hidden="true">
             <span className="landing-dialog-seal" />
@@ -326,7 +333,7 @@ export function SandboxDialog({
           </button>
         </div>
 
-        <div className="profile-inspector-header profile-key-dialog-header">
+        <div className="profile-inspector-header">
           <div className="profile-inspector-title-row">
             <div>
               <p className="profile-inspector-eyebrow">Sandbox</p>
@@ -340,7 +347,7 @@ export function SandboxDialog({
           </div>
         </div>
 
-        <div className="landing-dialog-body profile-key-dialog-body">
+        <div className="landing-dialog-body profile-inspector-body">
           <dl className="profile-inspector-meta">
             <div className="profile-inspector-meta-row">
               <dt>Created</dt>
@@ -425,7 +432,7 @@ export function SandboxDialog({
                 />
                 {showNameHint && (
                   <span className="landing-field-hint">
-                    Enter a sandbox name between 1 and 256 characters without control characters.
+                    Please enter a shorter, plain sandbox name without invisible characters.
                   </span>
                 )}
               </div>
@@ -483,7 +490,7 @@ export function SandboxDialog({
             </div>
           )}
         </div>
-      </div>
-    </dialog>
+      </aside>
+    </div>
   );
 }

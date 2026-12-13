@@ -240,7 +240,7 @@ test("renders map stage with top bar, Susu Harbor pin, active keys, and back lin
     "href",
     expect.stringMatching(/^https?:\/\//),
   );
-  expect(screen.getByRole("button", { name: "Ada profile at Susu Harbor" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Ada profile" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /CLI Key/ })).toBeInTheDocument();
   expect(screen.getByText("1 scope")).toBeInTheDocument();
   expect(screen.getByText("2 scopes")).toBeInTheDocument();
@@ -262,9 +262,7 @@ test("uses default InkMap factory and shows clickable empty-state CTA that opens
     </MemoryRouter>,
   );
 
-  expect(
-    screen.getByRole("button", { name: "Account profile at Susu Harbor" }),
-  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Account profile" })).toBeInTheDocument();
   const emptyCta = screen.getByRole("button", { name: /Create your first API key/ });
   await userEvent.click(emptyCta);
   expect(screen.getByRole("dialog", { name: "Create API key" })).toBeInTheDocument();
@@ -457,10 +455,10 @@ test("toggles API Keys, Show inactive, Agents, and Organizations layers and clea
     </MemoryRouter>,
   );
 
-  await userEvent.click(screen.getByRole("button", { name: "Ada profile at Susu Harbor" }));
-  expect(screen.getByText("Account · Susu Harbor")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Ada profile" }));
+  expect(screen.getByText("Account")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Close details" }));
-  expect(screen.queryByText("Account · Susu Harbor")).not.toBeInTheDocument();
+  expect(screen.queryByRole("complementary", { name: "Profile details" })).not.toBeInTheDocument();
 
   await userEvent.click(screen.getByRole("button", { name: "Show inactive" }));
   expect(screen.getByRole("button", { name: /Revoked Key/ })).toBeInTheDocument();
@@ -602,7 +600,7 @@ test("supports global cross-layer search across members, sandboxes, and API keys
   await userEvent.type(searchInput, "Staging");
   expect(screen.getByRole("button", { name: /Staging/ })).toHaveAttribute("data-search", "match");
   fireEvent.submit(searchInput.closest("form") as HTMLFormElement);
-  expect(screen.getByRole("dialog", { name: "Staging" })).toBeInTheDocument();
+  expect(screen.getByRole("complementary", { name: "Staging" })).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Close sandbox details" }));
 
   // Searching an active API key from Organization layer auto-switches to API Keys
@@ -622,7 +620,7 @@ test("supports global cross-layer search across members, sandboxes, and API keys
     "match",
   );
   fireEvent.submit(searchInput.closest("form") as HTMLFormElement);
-  expect(screen.getByRole("dialog", { name: "Old Deploy" })).toBeInTheDocument();
+  expect(screen.getByRole("complementary", { name: "Old Deploy" })).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Close key details" }));
 
   // No matches on both layers + Clear search
@@ -738,7 +736,7 @@ test("manages docked org/member inspector, sandboxes, New menu, and layer select
   await userEvent.click(within(layerGroup).getByRole("button", { name: /Organization/ }));
 
   // Toggle Show revoked, open org settings, rename org, promote member
-  await userEvent.click(within(layerGroup).getByRole("button", { name: "Show revoked" }));
+  await userEvent.click(within(layerGroup).getByRole("button", { name: "Show deleted" }));
   expect(screen.getByRole("button", { name: /Jules Moreau/ })).toBeInTheDocument();
 
   const orgBtn = screen.getByRole("button", { name: "Acme Studio organization settings" });
@@ -884,7 +882,7 @@ test("cancels stale directory search and closes disappeared sandbox dialog", asy
   // Manually open Organization layer to verify sandbox disappears cleanly on rerender
   await userEvent.click(within(layerGroup).getByRole("button", { name: /Organization/ }));
   await userEvent.click(screen.getByRole("button", { name: /Temp/ }));
-  expect(screen.getByRole("dialog", { name: "Temp" })).toBeInTheDocument();
+  expect(screen.getByRole("complementary", { name: "Temp" })).toBeInTheDocument();
 
   rerender(
     <MemoryRouter>
@@ -904,7 +902,7 @@ test("cancels stale directory search and closes disappeared sandbox dialog", asy
       />
     </MemoryRouter>,
   );
-  expect(screen.queryByRole("dialog", { name: "Temp" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("complementary", { name: "Temp" })).not.toBeInTheDocument();
 });
 
 test("clickable Show inactive keys, New API key, and attached account logout dropdown work", async () => {
@@ -927,16 +925,16 @@ test("clickable Show inactive keys, New API key, and attached account logout dro
   // Account button in top bar opens attached dropdown with Log out, and outside click closes it
   const accountBtn = screen.getByRole("button", { name: "Ada" });
   await userEvent.click(accountBtn);
-  expect(screen.getByRole("menuitem", { name: "Log out" })).toBeInTheDocument();
+  expect(screen.getByRole("menuitem", { name: "Sign out" })).toBeInTheDocument();
 
   fireEvent.click(container.querySelector(".profile-stage") as HTMLElement);
-  expect(screen.queryByRole("menuitem", { name: "Log out" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: "Sign out" })).not.toBeInTheDocument();
 
-  // Clicking Log out calls onLogout and closes menu
+  // Clicking Sign out calls onLogout and closes menu
   await userEvent.click(accountBtn);
-  await userEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
   expect(onLogout).toHaveBeenCalledTimes(1);
-  expect(screen.queryByRole("menuitem", { name: "Log out" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: "Sign out" })).not.toBeInTheDocument();
 
   // New API key button next to Show inactive keys opens CreateKeyDialog
   await userEvent.click(screen.getByRole("button", { name: /^New/ }));
@@ -1140,7 +1138,7 @@ test("connects Agents layer and global search to AgentHouse with deep-link and c
     "true",
   );
   expect(screen.getByRole("region", { name: "Matching agents" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /Ada's House/ })).toHaveAttribute(
+  expect(screen.getByRole("button", { name: /Ada's Agents/ })).toHaveAttribute(
     "data-search",
     "match",
   );
@@ -1161,7 +1159,7 @@ test("connects Agents layer and global search to AgentHouse with deep-link and c
   await userEvent.clear(searchInput);
   await userEvent.type(searchInput, "Old Bot");
   expect(
-    within(screen.getByRole("region", { name: "Matching agents" })).getByText("Revoked"),
+    within(screen.getByRole("region", { name: "Matching agents" })).getByText("Deleted"),
   ).toBeInTheDocument();
 
   await userEvent.clear(searchInput);
@@ -1171,22 +1169,26 @@ test("connects Agents layer and global search to AgentHouse with deep-link and c
     }),
   );
   await userEvent.type(searchInput, "nomatchxyz");
-  expect(screen.getByRole("button", { name: /Ada's House/ })).toHaveAttribute(
+  expect(screen.getByRole("button", { name: /Ada's Agents/ })).toHaveAttribute(
     "data-search",
     "dimmed",
   );
   await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
 
   // Enter house from Map Legend sub-button, Account menu, Susu Harbor, and Demo YOU inspector
-  await userEvent.click(screen.getByRole("button", { name: "Enter house →" }));
+  await userEvent.click(screen.getByRole("button", { name: "Manage agents →" }));
   expect(onEnterHouse).toHaveBeenLastCalledWith(null);
 
   await userEvent.click(screen.getByRole("button", { name: "Ada" }));
-  await userEvent.click(screen.getByRole("menuitem", { name: "Your house (Agents)" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Agents" }));
   expect(onEnterHouse).toHaveBeenLastCalledWith(null);
 
-  await userEvent.click(screen.getByRole("button", { name: "Ada profile at Susu Harbor" }));
-  await userEvent.click(screen.getByRole("button", { name: "Enter your house →" }));
+  await userEvent.click(screen.getByRole("button", { name: "Ada profile" }));
+  await userEvent.click(
+    within(screen.getByRole("complementary", { name: "Profile details" })).getByRole("button", {
+      name: "Manage agents →",
+    }),
+  );
   expect(onEnterHouse).toHaveBeenLastCalledWith(null);
 
   await userEvent.click(
@@ -1195,7 +1197,11 @@ test("connects Agents layer and global search to AgentHouse with deep-link and c
     }),
   );
   await userEvent.click(screen.getByRole("button", { name: /Ada, Admin/ }));
-  await userEvent.click(screen.getByRole("button", { name: "Enter your house →" }));
+  await userEvent.click(
+    within(screen.getByRole("complementary", { name: "Ada" })).getByRole("button", {
+      name: "Manage agents →",
+    }),
+  );
   expect(onEnterHouse).toHaveBeenLastCalledWith(null);
 
   // Enter on search when Agents layer is off still jumps to a matched agent
@@ -1212,6 +1218,8 @@ test("connects Agents layer and global search to AgentHouse with deep-link and c
   // Create a new agent via toolbar New menu
   await userEvent.click(screen.getByRole("button", { name: /^New/ }));
   await userEvent.click(screen.getByRole("menuitem", { name: "+ New agent" }));
+  await userEvent.click(screen.getByRole("button", { name: "Customize" }));
+  await userEvent.clear(screen.getByLabelText("Agent name"));
   await userEvent.type(screen.getByLabelText("Agent name"), "Docs Helper");
   await userEvent.click(screen.getByRole("button", { name: "Create agent" }));
   expect(onAgentCreated).toHaveBeenCalledWith(created);
@@ -1264,7 +1272,7 @@ test("shows agent empty-state CTA for zero agents and supports House landmark wi
     </MemoryRouter>,
   );
 
-  await userEvent.click(screen.getByRole("button", { name: /Your House/ }));
+  await userEvent.click(screen.getByRole("button", { name: /Your Agents/ }));
   expect(onEnterHouse).toHaveBeenCalledWith(null);
 });
 

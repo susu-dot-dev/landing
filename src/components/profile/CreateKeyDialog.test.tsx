@@ -161,7 +161,7 @@ test("validates key name and custom scopes before submitting", async () => {
   await userEvent.type(screen.getByLabelText("Key name"), "x".repeat(257));
   await userEvent.click(submit);
   expect(
-    screen.getByText("Key names must be 256 characters or fewer without control characters."),
+    screen.getByText("Please enter a shorter, plain key name without invisible characters."),
   ).toBeInTheDocument();
   expect(mocks.createKey).not.toHaveBeenCalled();
 
@@ -226,7 +226,7 @@ test("shows server errors with blazer soot, clears errors on edits, and handles 
 
   // Submit again -> error, then switch scope mode to clear error
   await userEvent.click(screen.getByRole("button", { name: "Create API key" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(/1 and 256/);
+  expect(await screen.findByRole("alert")).toHaveTextContent(/plain key name/i);
   await userEvent.click(screen.getByRole("button", { name: "Standard" }));
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 

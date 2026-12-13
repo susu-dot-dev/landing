@@ -219,7 +219,7 @@ test("hides sandboxes and revoked agents by default, supports named sandbox pick
   // Main studio is shown; sandboxes & attic are hidden by default
   expect(screen.getByRole("button", { name: /Claude Code/ })).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Staging sandbox room" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("region", { name: "Revoked agents" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Deleted agents" })).not.toBeInTheDocument();
 
   // Open sandboxes -> populated sandboxes (Staging, QA Lab) appear, plus named picker chips
   await userEvent.click(screen.getByRole("button", { name: "Show sandboxes (3)" }));
@@ -243,19 +243,21 @@ test("hides sandboxes and revoked agents by default, supports named sandbox pick
 
   // Clicking + Add inside Docs Preview opens CreateAgentDialog pre-scoped to Docs Preview
   await userEvent.click(screen.getByRole("button", { name: "New agent in Docs Preview" }));
+  await userEvent.click(screen.getByRole("button", { name: "Customize" }));
+  await userEvent.clear(screen.getByLabelText("Agent name"));
   await userEvent.type(screen.getByLabelText("Agent name"), "New Helper");
   await userEvent.click(screen.getByRole("button", { name: "Create agent" }));
   expect(onAgentCreated).toHaveBeenCalledWith(created);
   await userEvent.click(screen.getByRole("button", { name: "Done" }));
 
   // Toggle Show revoked -> Attic appears; hide sandboxes
-  await userEvent.click(screen.getByRole("button", { name: "Show revoked (1)" }));
-  expect(screen.getByRole("region", { name: "Revoked agents" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Show deleted (1)" }));
+  expect(screen.getByRole("region", { name: "Deleted agents" })).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Hide sandboxes (3)" }));
   expect(screen.queryByRole("region", { name: "Staging sandbox room" })).not.toBeInTheDocument();
 
   // Search reveals sandboxed & revoked agents, Enter opens inspector, Clear clears search
-  const search = screen.getByRole("searchbox", { name: "Search agents in house" });
+  const search = screen.getByRole("searchbox", { name: "Search agents" });
   await userEvent.type(search, "QA Sweeper");
   expect(screen.getByRole("region", { name: "QA Lab sandbox room" })).toBeInTheDocument();
   fireEvent.submit(search.closest("form") as HTMLFormElement);
@@ -263,10 +265,10 @@ test("hides sandboxes and revoked agents by default, supports named sandbox pick
   await userEvent.click(screen.getByRole("button", { name: "Close agent details" }));
 
   // Searching a revoked agent auto-opens the Attic
-  await userEvent.click(screen.getByRole("button", { name: "Hide revoked (1)" }));
+  await userEvent.click(screen.getByRole("button", { name: "Hide deleted (1)" }));
   await userEvent.clear(search);
   await userEvent.type(search, "Old Bot");
-  expect(screen.getByRole("region", { name: "Revoked agents" })).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Deleted agents" })).toBeInTheDocument();
 
   // Main studio + New agent button opens CreateAgentDialog
   await userEvent.click(
@@ -337,7 +339,7 @@ test("supports empty studio CTA, initialAgentId deep-link into sandbox, and defa
   );
 
   // Deep-linking to a sandboxed agent opens its sandbox room and AgentInspector
-  expect(screen.getByText("Your House")).toBeInTheDocument();
+  expect(screen.getByText("Your Agents")).toBeInTheDocument();
   expect(screen.getByRole("region", { name: "Staging sandbox room" })).toBeInTheDocument();
   expect(screen.getByRole("complementary", { name: "Staging Bot" })).toBeInTheDocument();
 

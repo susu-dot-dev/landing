@@ -29,10 +29,16 @@ import {
 import { runWithApproval } from "@/lib/approvals";
 import type { Org } from "@/lib/orgs";
 import { profileActionErrorMessage } from "@/lib/passkeyMessages";
+import { PICTURE_LIBRARY_ERROR_MESSAGES } from "@/lib/pictureLibrary";
 import { formatSpritePicture } from "@/lib/pictures";
 import { AppearanceField } from "./AppearanceField";
 import { PictureAvatar } from "./PictureAvatar";
-import { type PictureSelection, shufflePictureSelection } from "./PicturePicker";
+import {
+  describePictureSelection,
+  type PictureSelection,
+  resolvePictureSelection,
+  shufflePictureSelection,
+} from "./PicturePicker";
 
 export interface CreateAgentDialogProps {
   open: boolean;
@@ -51,6 +57,7 @@ type ScopeMode = AgentScopePresetId | "custom";
 const IDLE: Status = { kind: "idle" };
 const PALETTES: readonly PaletteKey[] = ["sumi", "twilight", "nocturne"];
 const DEFAULT_AGENT_PICTURE = formatSpritePicture(DEFAULT_AGENT_SPRITE);
+const DEFAULT_AGENT_NAME = "Agent";
 
 export function CreateAgentDialog({
   open,
@@ -81,7 +88,7 @@ export function CreateAgentDialog({
   const sandboxIdField = useId();
 
   const [stagePalette, setStagePalette] = useState<PaletteKey>("sumi");
-  const [name, setName] = useState("");
+  const [name, setName] = useState(DEFAULT_AGENT_NAME);
   const [pictureSelection, setPictureSelection] = useState<PictureSelection>({
     kind: "descriptor",
     value: DEFAULT_AGENT_PICTURE,
@@ -125,7 +132,6 @@ export function CreateAgentDialog({
       } else {
         dialog.setAttribute("open", "");
       }
-      queueMicrotask(() => nameInputRef.current?.focus());
     } else {
       if (dialog.open) {
         if (typeof dialog.close === "function") {
@@ -134,7 +140,7 @@ export function CreateAgentDialog({
           dialog.removeAttribute("open");
         }
       }
-      setName("");
+      setName(DEFAULT_AGENT_NAME);
       setPictureSelection({ kind: "descriptor", value: DEFAULT_AGENT_PICTURE });
       setAppearanceExpanded(false);
       setSandboxId("");
@@ -192,10 +198,19 @@ export function CreateAgentDialog({
   };
 
   const runCreate = useCallback(
-    async (chosenPicture: string) => {
+    async (selection: PictureSelection) => {
       if (inFlightRef.current) return;
       inFlightRef.current = true;
       setStatus({ kind: "waiting" });
+
+      const resolved = await resolvePictureSelection(selection);
+      if (!mountedRef.current) return;
+      if (!resolved.ok) {
+        inFlightRef.current = false;
+        if (resolved.code === "unauthenticated") onUnauthenticatedRef.current?.();
+        setStatus({ kind: "error", message: PICTURE_LIBRARY_ERROR_MESSAGES[resolved.code] });
+        return;
+      }
 
       const chosenPermissions = activePreset ? [...activePreset.permissions] : selectedPermissions;
       const { scopes, appScopes } = splitAgentPermissions(chosenPermissions);
@@ -204,7 +219,7 @@ export function CreateAgentDialog({
           name: name.trim(),
           scopes,
           appScopes,
-          picture: chosenPicture,
+          picture: resolved.descriptor as string,
           ...(sandboxId !== "" ? { sandboxId } : {}),
         }),
       );
@@ -234,15 +249,16 @@ export function CreateAgentDialog({
     event.preventDefault();
     setSubmitAttempted(true);
     if (!isValidAgentName(name)) {
-      nameInputRef.current?.focus();
+      setAppearanceExpanded(true);
+      queueMicrotask(() => nameInputRef.current?.focus());
       return;
     }
-    if (pictureSelection.kind !== "descriptor") {
+    if (pictureSelection.kind === "none") {
       setAppearanceExpanded(true);
       setStatus({ kind: "error", message: AGENT_ERROR_MESSAGES.invalid_picture });
       return;
     }
-    void runCreate(pictureSelection.value);
+    void runCreate(pictureSelection);
   };
 
   const handleCopy = async () => {
@@ -264,9 +280,12 @@ export function CreateAgentDialog({
       ? pictureSelection.value
       : null;
   const heroPreviewSrc =
-    !created && pictureSelection.kind === "descriptor"
+    !created &&
+    (pictureSelection.kind === "descriptor" || pictureSelection.kind === "pending_upload")
       ? (pictureSelection.previewUrl ?? null)
       : null;
+
+  const appearanceSummary = describePictureSelection(pictureSelection);
 
   const shuffleAppearance = () => {
     setPictureSelection((current) => shufflePictureSelection(current));
@@ -359,31 +378,6 @@ export function CreateAgentDialog({
             </div>
           ) : (
             <form className="landing-dialog-form" onSubmit={handleSubmit} noValidate>
-              <div className="landing-field">
-                <label htmlFor={nameId} className="landing-field-label">
-                  Agent name
-                </label>
-                <input
-                  ref={nameInputRef}
-                  id={nameId}
-                  name="agent-name"
-                  type="text"
-                  autoComplete="off"
-                  placeholder="e.g. Claude Code"
-                  className="landing-field-input"
-                  value={name}
-                  disabled={waiting}
-                  onChange={(event) => handleNameChange(event.target.value)}
-                />
-                {showNameHint && (
-                  <span className="landing-field-hint">
-                    {name.trim() === ""
-                      ? "Please enter a name for this agent."
-                      : "Agent names must be 256 characters or fewer without control characters."}
-                  </span>
-                )}
-              </div>
-
               <AppearanceField
                 fieldsetClassName="landing-field profile-scope-fieldset"
                 selection={pictureSelection}
@@ -391,6 +385,8 @@ export function CreateAgentDialog({
                 palette={sootPalette}
                 nameHint={name}
                 imgClassName="consent-agent-sprite"
+                titleText={name.trim() || "Untitled agent"}
+                subtitleText={`${appearanceSummary.title} · ${appearanceSummary.subtitle}`}
                 expanded={appearanceExpanded}
                 syncKey={appearanceSyncKey}
                 disabled={waiting}
@@ -401,6 +397,32 @@ export function CreateAgentDialog({
                   if (status.kind === "error") setStatus(IDLE);
                 }}
                 onUnauthenticated={onUnauthenticated}
+                drawerHeader={
+                  <div className="landing-field">
+                    <label htmlFor={nameId} className="landing-field-label">
+                      Agent name
+                    </label>
+                    <input
+                      ref={nameInputRef}
+                      id={nameId}
+                      name="agent-name"
+                      type="text"
+                      autoComplete="off"
+                      placeholder="e.g. Claude Code"
+                      className="landing-field-input"
+                      value={name}
+                      disabled={waiting}
+                      onChange={(event) => handleNameChange(event.target.value)}
+                    />
+                    {showNameHint && (
+                      <span className="landing-field-hint">
+                        {name.trim() === ""
+                          ? "Please enter a name for this agent."
+                          : "Please enter a shorter, plain agent name without invisible characters."}
+                      </span>
+                    )}
+                  </div>
+                }
               />
 
               {activeSandboxes.length > 0 && (

@@ -221,7 +221,7 @@ test("approves a pending request and transitions to approved state", async () =>
   });
 
   expect(await screen.findByRole("heading", { level: 1, name: "Approved" })).toBeInTheDocument();
-  expect(screen.getByText("Ready for the requester to retry.")).toBeInTheDocument();
+  expect(screen.getByText("Approved. Ready for the requester to continue.")).toBeInTheDocument();
   expect(screen.getByText("Approved from")).toBeInTheDocument();
   expect(screen.getByText("198.51.100.9 (DE)")).toBeInTheDocument();
   expect(screen.getByText("Browser/2")).toBeInTheDocument();
@@ -268,7 +268,7 @@ test("rejects a pending request and handles reject errors and unauthenticated", 
 
   await userEvent.click(screen.getByRole("button", { name: "Reject" }));
   expect(await screen.findByRole("heading", { level: 1, name: "Rejected" })).toBeInTheDocument();
-  expect(screen.getByText("Pending approval deleted.")).toBeInTheDocument();
+  expect(screen.getByText("Request rejected.")).toBeInTheDocument();
 });
 
 test("reject handles terminal error and unauthenticated", async () => {
@@ -372,7 +372,9 @@ test("renders approved state cleanly when approver metadata is empty, ip-only, c
     });
 
   const first = renderApprove("/approve/apr_1");
-  expect(await screen.findByText("Ready for the requester to retry.")).toBeInTheDocument();
+  expect(
+    await screen.findByText("Approved. Ready for the requester to continue."),
+  ).toBeInTheDocument();
   expect(screen.queryByText("Approved from")).not.toBeInTheDocument();
   first.unmount();
 
@@ -414,9 +416,7 @@ test("handles sealed approvals with missing CLI, checking, missing key, unreacha
 
   const replaceSpy = rs.spyOn(window.history, "replaceState");
   const withCli = renderApprove(`/approve/apr_1${CLI_QUERY}`);
-  expect(
-    await screen.findByText("Checking for the sealing key with the local susu CLI…"),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("Checking connection to the local susu CLI…")).toBeInTheDocument();
   expect(replaceSpy).toHaveBeenCalled();
 
   await act(async () => {
@@ -426,13 +426,13 @@ test("handles sealed approvals with missing CLI, checking, missing key, unreacha
 
   await userEvent.click(screen.getByRole("button", { name: "Retry CLI check" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "The sealing key isn't on this machine.",
+    "This request was started on a different machine.",
   );
   withCli.unmount();
 
   mocks.fetchApproval.mockResolvedValueOnce({ ok: true, data: SEALED_APPROVAL });
   renderApprove(`/approve/apr_1${CLI_QUERY}`);
-  expect(await screen.findByText("Sealing key verified on this machine.")).toBeInTheDocument();
+  expect(await screen.findByText("Connected to the susu CLI on this machine.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Approve with passkey" })).toBeEnabled();
 });
 
@@ -450,9 +450,7 @@ test("reports approval, rejection, and errors back to the CLI loopback", async (
 
   const approveRun = renderApprove(`/approve/apr_1${CLI_QUERY}`);
   await userEvent.click(await screen.findByRole("button", { name: "Approve with passkey" }));
-  expect(
-    await screen.findByText("Approved on the server. Notifying the susu CLI…"),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("Approved. Notifying the susu CLI…")).toBeInTheDocument();
 
   await act(async () => {
     resolveReport({ ok: true });
@@ -470,7 +468,7 @@ test("reports approval, rejection, and errors back to the CLI loopback", async (
   const approveFailRun = renderApprove(`/approve/apr_1${CLI_QUERY}`);
   expect(
     await screen.findByText(
-      "Approved on the server, but couldn't reach the susu CLI. Return to your terminal to check its status.",
+      "Approved, but couldn't reach the susu CLI. Return to your terminal to check its status.",
     ),
   ).toBeInTheDocument();
   approveFailRun.unmount();
@@ -489,15 +487,13 @@ test("reports approval, rejection, and errors back to the CLI loopback", async (
   );
   const rejectRun = renderApprove(`/approve/apr_1${CLI_QUERY}`);
   await userEvent.click(await screen.findByRole("button", { name: "Reject" }));
-  expect(
-    await screen.findByText("Pending approval deleted. Notifying the susu CLI…"),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("Request rejected. Notifying the susu CLI…")).toBeInTheDocument();
   await act(async () => {
     resolveReport({ ok: true });
   });
   expect(
     await screen.findByText(
-      "Pending approval deleted and the susu CLI has finished. You can close this tab.",
+      "Request rejected and the susu CLI has finished. You can close this tab.",
     ),
   ).toBeInTheDocument();
   rejectRun.unmount();
@@ -512,7 +508,7 @@ test("reports approval, rejection, and errors back to the CLI loopback", async (
   await userEvent.click(await screen.findByRole("button", { name: "Reject" }));
   expect(
     await screen.findByText(
-      "Pending approval deleted, but couldn't reach the susu CLI. Return to your terminal to check its status.",
+      "Request rejected, but couldn't reach the susu CLI. Return to your terminal to check its status.",
     ),
   ).toBeInTheDocument();
   rejectFailRun.unmount();
@@ -608,9 +604,7 @@ test("ignores late responses after unmount during load, decision, key check, and
       }),
   );
   const third = renderApprove(`/approve/apr_1${CLI_QUERY}`);
-  expect(
-    await screen.findByText("Checking for the sealing key with the local susu CLI…"),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("Checking connection to the local susu CLI…")).toBeInTheDocument();
   third.unmount();
   await act(async () => {
     resolveKeyCheck({ ok: true, holds: true });

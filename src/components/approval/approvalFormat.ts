@@ -24,9 +24,9 @@ const ROUTE_COPY: Record<string, RouteCopy> = {
     verbPhrase: "update an invitation",
   },
   "DELETE /api/invitation/{id}": {
-    heading: "Approve revocation",
-    title: "Revoke invitation",
-    verbPhrase: "revoke an invitation",
+    heading: "Approve deletion",
+    title: "Delete invitation",
+    verbPhrase: "delete an invitation",
   },
   "PATCH /api/member/{id}": {
     heading: "Approve role change",
@@ -35,7 +35,7 @@ const ROUTE_COPY: Record<string, RouteCopy> = {
   },
   "DELETE /api/member/{id}": {
     heading: "Approve removal",
-    title: "Revoke organization member",
+    title: "Delete organization member",
     verbPhrase: "remove an organization member",
   },
   "PATCH /api/admin/member/{id}": {
@@ -45,7 +45,7 @@ const ROUTE_COPY: Record<string, RouteCopy> = {
   },
   "DELETE /api/admin/member/{id}": {
     heading: "Approve removal",
-    title: "Revoke organization member",
+    title: "Delete organization member",
     verbPhrase: "remove an organization member",
   },
   "POST /api/key": {
@@ -59,9 +59,9 @@ const ROUTE_COPY: Record<string, RouteCopy> = {
     verbPhrase: "rename an API key",
   },
   "DELETE /api/key/{id}": {
-    heading: "Approve revocation",
-    title: "Revoke API key",
-    verbPhrase: "revoke an API key",
+    heading: "Approve deletion",
+    title: "Delete API key",
+    verbPhrase: "delete an API key",
   },
   "POST /api/agent": {
     heading: "Approve agent",
@@ -74,9 +74,9 @@ const ROUTE_COPY: Record<string, RouteCopy> = {
     verbPhrase: "rename an agent",
   },
   "DELETE /api/agent/{id}": {
-    heading: "Approve revocation",
-    title: "Revoke agent",
-    verbPhrase: "revoke an agent",
+    heading: "Approve deletion",
+    title: "Delete agent",
+    verbPhrase: "delete an agent",
   },
   "PATCH /api/org/{id}": {
     heading: "Approve organization rename",
@@ -157,7 +157,7 @@ export function formatApprovalLevel(level: ApprovalLevel): string | null {
 
 const CREDENTIAL_KIND_LABELS: Record<string, string> = {
   api_key: "API key",
-  oauth_token: "OAuth token",
+  oauth_token: "Connected app",
   session: "Browser session",
 };
 

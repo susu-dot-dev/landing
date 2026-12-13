@@ -13,6 +13,7 @@ import {
   KEY_ERROR_MESSAGES,
   KEY_SCOPE_PRESETS,
   type KeyErrorCode,
+  keyScopeLabel,
   listKeys,
   MAX_KEY_LIFETIME_DAYS,
   renameKey,
@@ -291,6 +292,8 @@ describe("createKey", () => {
 
     rs.stubGlobal("fetch", async () => json(201, { ...sampleKey(), token: "tok" }));
     expect((await createKey({ name: "Global" })).ok).toBe(true);
+    expect(keyScopeLabel("key:read")).toBe("Read API keys");
+    expect(keyScopeLabel("custom:scope")).toBe("custom:scope");
   });
 });
 

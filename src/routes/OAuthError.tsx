@@ -17,11 +17,7 @@ export function OAuthError() {
     : GENERIC_OAUTH_ERROR;
 
   return (
-    <InkSheetPage
-      title="Sign-in couldn't be completed"
-      description="Something got in the way before we could send you back."
-      soot="blazer"
-    >
+    <InkSheetPage title="Sign-in couldn't be completed" soot="blazer">
       <div className="landing-dialog-form">
         <p role="alert" className="landing-dialog-alert">
           {message}

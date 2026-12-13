@@ -13,6 +13,7 @@ import { PictureAvatar } from "@/components/profile/PictureAvatar";
 import {
   describePictureSelection,
   type PictureSelection,
+  resolvePictureSelection,
   shufflePictureSelection,
 } from "@/components/profile/PicturePicker";
 import {
@@ -47,6 +48,7 @@ import {
   submitConsent,
 } from "@/lib/oauth";
 import { AGENT_CONSENT_ERROR_MESSAGES } from "@/lib/passkeyMessages";
+import { PICTURE_LIBRARY_ERROR_MESSAGES } from "@/lib/pictureLibrary";
 import { formatSpritePicture } from "@/lib/pictures";
 import { fetchSession } from "@/lib/session";
 import { navigateTo } from "./OAuthLogin";
@@ -159,6 +161,7 @@ export function OAuthConsent() {
     resolveStandardPermissions(),
   );
   const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const nameInputRef = useRef<HTMLInputElement | null>(null);
@@ -291,7 +294,7 @@ export function OAuthConsent() {
     return [...activePreset.permissions];
   }, [activePreset, requestView?.scopes, selectedPermissions]);
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSubmitError(null);
 
@@ -313,11 +316,24 @@ export function OAuthConsent() {
       return;
     }
 
+    setSubmitting(true);
+    const resolved = await resolvePictureSelection(pictureSelection);
+    if (!mountedRef.current) return;
+    setSubmitting(false);
+    if (!resolved.ok) {
+      if (resolved.code === "unauthenticated") {
+        setState(SIGN_IN);
+        return;
+      }
+      setSubmitError(PICTURE_LIBRARY_ERROR_MESSAGES[resolved.code]);
+      return;
+    }
+
     const { scopes, appScopes } = splitAgentPermissions(presetPermissions);
     void answer(true, {
       new: {
         name: newName.trim(),
-        picture: pictureSelection.value,
+        picture: resolved.descriptor as string,
         scopes,
         appScopes,
       },
@@ -384,7 +400,7 @@ export function OAuthConsent() {
         : state.kind === "ready"
           ? pickerMode === "existing"
             ? `Choose which agent acts for ${app}.`
-            : `Create an agent and choose what ${app} can do.`
+            : `Create an agent and choose its permissions.`
           : state.kind === "working" || state.kind === "redirecting"
             ? state.approve
               ? `Taking you back to ${app} now.`
@@ -418,7 +434,7 @@ export function OAuthConsent() {
           previewSrc={
             state.kind === "ready" &&
             pickerMode === "create" &&
-            pictureSelection.kind === "descriptor"
+            (pictureSelection.kind === "descriptor" || pictureSelection.kind === "pending_upload")
               ? (pictureSelection.previewUrl ?? null)
               : null
           }
@@ -603,8 +619,9 @@ export function OAuthConsent() {
                           {missing.length > 0 && (
                             <span className="consent-agent-missing">
                               Missing requested access:{" "}
-                              {missing.map((id) => permissionLabel(id)).join(", ")}. Access will be
-                              limited to what this agent holds.
+                              {missing.map((id) => permissionLabel(id)).join(", ")}. Approve to
+                              continue with this agent&apos;s current permissions, or create a new
+                              agent below.
                             </span>
                           )}
                         </div>
@@ -651,6 +668,7 @@ export function OAuthConsent() {
                   subtitleText={`${appearanceSummary.title} · ${appearanceSummary.subtitle}`}
                   expanded={appearanceExpanded}
                   syncKey={appearanceSyncKey}
+                  disabled={submitting}
                   onToggleExpanded={() => setAppearanceExpanded((open) => !open)}
                   onShuffle={shuffleAppearance}
                   onSelectionChange={(next) => {
@@ -681,7 +699,7 @@ export function OAuthConsent() {
                         <span className="landing-field-hint">
                           {newName.trim() === ""
                             ? "Please enter a name for this agent."
-                            : "Agent names must be 256 characters or fewer without control characters."}
+                            : "Please enter a shorter, plain agent name without invisible characters."}
                         </span>
                       )}
                     </div>
@@ -771,12 +789,13 @@ export function OAuthConsent() {
             )}
 
             <div className="consent-actions">
-              <button type="submit" className="landing-dialog-submit">
-                Approve
+              <button type="submit" className="landing-dialog-submit" disabled={submitting}>
+                {submitting ? "Authorizing…" : "Approve"}
               </button>
               <button
                 type="button"
                 className="landing-dialog-link consent-deny-btn"
+                disabled={submitting}
                 onClick={() => void answer(false)}
               >
                 Deny

@@ -257,7 +257,7 @@ test("draws the map immediately while loading, prompts passkey sign-in when unau
   await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
   expect(await screen.findByRole("button", { name: /Laptop CLI/ })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Ada profile at Susu Harbor" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Ada profile" })).toBeInTheDocument();
 });
 
 test("handles unauthenticated response from listKeys by returning to sign-in", async () => {
@@ -350,7 +350,7 @@ test("creates, updates, and handles mid-session unauthenticated errors on Profil
   expect(screen.getByRole("button", { name: /Second Key/ })).toBeInTheDocument();
 
   await userEvent.click(screen.getByRole("button", { name: /First Key/ }));
-  const inspector = screen.getByRole("dialog", { name: "First Key" });
+  const inspector = screen.getByRole("complementary", { name: "First Key" });
   await userEvent.click(within(inspector).getByRole("button", { name: "Rename" }));
   const input = within(inspector).getByLabelText("Key name");
   await userEvent.clear(input);
@@ -359,8 +359,8 @@ test("creates, updates, and handles mid-session unauthenticated errors on Profil
   expect(await screen.findByRole("button", { name: /Renamed Key/ })).toBeInTheDocument();
 
   mocks.revokeKey.mockResolvedValue({ ok: false, code: "unauthenticated" });
-  await userEvent.click(within(inspector).getByRole("button", { name: "Revoke key" }));
-  await userEvent.click(within(inspector).getByRole("button", { name: "Revoke key" }));
+  await userEvent.click(within(inspector).getByRole("button", { name: "Delete key" }));
+  await userEvent.click(within(inspector).getByRole("button", { name: "Delete key" }));
   expect(await screen.findByRole("dialog", { name: "Sign in to susu.dev" })).toBeInTheDocument();
 });
 
@@ -402,7 +402,7 @@ test("logging out from the account dropdown calls logout and shows signed-out sc
   );
 
   await userEvent.click(await screen.findByRole("button", { name: "Ada" }));
-  await userEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
 
   expect(mocks.logout).toHaveBeenCalledTimes(1);
   expect(
@@ -424,7 +424,7 @@ test("ignores logout completion after unmount", async () => {
   );
 
   await userEvent.click(await screen.findByRole("button", { name: "Ada" }));
-  await userEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
   view.unmount();
   await act(async () => logoutDeferred.resolve(true));
 });
@@ -443,9 +443,9 @@ test("keeps the profile signed in and shows an alert when logout fails", async (
 
   // First click starts logout; a second click while in-flight is ignored.
   await userEvent.click(await screen.findByRole("button", { name: "Ada" }));
-  await userEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
   await userEvent.click(screen.getByRole("button", { name: "Ada" }));
-  await userEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
   expect(mocks.logout).toHaveBeenCalledTimes(1);
 
   await act(async () => logoutDeferred.resolve(false));
@@ -636,17 +636,19 @@ test("loads, creates, and renames agents on ProfileMap", async () => {
 
   const layerGroup = await screen.findByRole("group", { name: "Map layers" });
   await userEvent.click(within(layerGroup).getByRole("button", { name: /Agents/ }));
-  expect(screen.getByRole("button", { name: /Ada's House/ })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Ada's Agents/ })).toBeInTheDocument();
 
   await userEvent.click(screen.getByRole("button", { name: /^New/ }));
   await userEvent.click(screen.getByRole("menuitem", { name: "+ New agent" }));
+  await userEvent.click(screen.getByRole("button", { name: "Customize" }));
+  await userEvent.clear(screen.getByLabelText("Agent name"));
   await userEvent.type(screen.getByLabelText("Agent name"), "Docs Bot");
   await userEvent.click(screen.getByRole("button", { name: "Create agent" }));
   await waitFor(() => expect(screen.getByText("susu_agent_token_123")).toBeInTheDocument());
   await userEvent.click(screen.getByRole("button", { name: "Done" }));
 
-  // Enter house to inspect and rename Claude Code
-  await userEvent.click(screen.getByRole("button", { name: /Ada's House/ }));
+  // Enter agents view to inspect and rename Claude Code
+  await userEvent.click(screen.getByRole("button", { name: /Ada's Agents/ }));
   expect(screen.getByRole("button", { name: /Docs Bot/ })).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: /Claude Code/ }));
   const agentInspector = screen.getByRole("complementary", { name: "Claude Code" });
@@ -701,7 +703,7 @@ test("opens directly in AgentHouse when routed to /agents, focuses ?agent=, and 
     </MemoryRouter>,
   );
 
-  expect(await screen.findByText("Ada's House")).toBeInTheDocument();
+  expect(await screen.findByText("Ada's Agents")).toBeInTheDocument();
   expect(screen.getByRole("complementary", { name: "Claude Code" })).toBeInTheDocument();
 
   // Clicking bare stage background cycles palette via Profile's cyclePalette
@@ -780,6 +782,16 @@ test("updates profile state and syncs member list across set and clear", async (
       role: "admin",
     },
   });
+  mocks.updateProfile.mockResolvedValueOnce({
+    ok: true,
+    data: {
+      id: "u-1",
+      orgId: "org-1",
+      role: "admin",
+      name: "Ada Byron",
+      picture: "sprite:blazer",
+    },
+  });
 
   render(
     <MemoryRouter>
@@ -796,11 +808,22 @@ test("updates profile state and syncs member list across set and clear", async (
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByRole("button", { name: "Ada Byron" })).toBeInTheDocument();
 
+  await userEvent.click(screen.getByRole("button", { name: "Ada Byron profile" }));
   await userEvent.click(screen.getByRole("button", { name: "Edit profile" }));
   await userEvent.click(screen.getByRole("button", { name: "Fumi" }));
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
 
-  // Verify AgentHouse receives userPicture when entering house.
-  await userEvent.click(await screen.findByRole("button", { name: "Enter your house →" }));
-  expect(await screen.findByText("Your House")).toBeInTheDocument();
+  // Editing from OrgInspector returns to the member inspector on Save.
+  await userEvent.click(screen.getByRole("button", { name: "Close details" }));
+  await userEvent.click(screen.getByRole("button", { name: /Organization/ }));
+  await userEvent.click(screen.getByRole("button", { name: /Member u-1, Admin/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Edit profile" }));
+  await userEvent.type(screen.getByLabelText("Display name"), "Ada Byron");
+  await userEvent.click(screen.getByRole("button", { name: "Fumi" }));
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByRole("complementary", { name: "Ada Byron" })).toBeInTheDocument();
+
+  // Verify AgentHouse receives userPicture when entering agents view.
+  await userEvent.click(await screen.findByRole("button", { name: "Manage agents →" }));
+  expect(await screen.findByText("Ada Byron's Agents")).toBeInTheDocument();
 });

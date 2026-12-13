@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import type { PaletteKey } from "@/components/landing/types";
+import { PICTURE_LIBRARY_ERROR_MESSAGES } from "@/lib/pictureLibrary";
 import {
   isValidName,
   normalizeName,
@@ -8,7 +9,7 @@ import {
   updateProfile,
 } from "@/lib/profile";
 import { PictureAvatar } from "./PictureAvatar";
-import { PicturePicker, type PictureSelection } from "./PicturePicker";
+import { PicturePicker, type PictureSelection, resolvePictureSelection } from "./PicturePicker";
 
 export interface ProfileInspectorProps {
   name: string | null;
@@ -17,6 +18,7 @@ export interface ProfileInspectorProps {
   palette: PaletteKey;
   initialEditing?: boolean;
   onClose: () => void;
+  onDoneEditing?: () => void;
   onEnterHouse: () => void;
   onProfileUpdated: (updated: UserProfile) => void;
   onUnauthenticated: () => void;
@@ -29,6 +31,7 @@ export function ProfileInspector({
   palette,
   initialEditing = false,
   onClose,
+  onDoneEditing,
   onEnterHouse,
   onProfileUpdated,
   onUnauthenticated,
@@ -86,6 +89,14 @@ export function ProfileInspector({
     queueMicrotask(() => nameInputRef.current?.focus());
   };
 
+  const finishEditing = () => {
+    if (onDoneEditing) {
+      onDoneEditing();
+    } else {
+      setEditing(false);
+    }
+  };
+
   const handleSave = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSubmitAttempted(true);
@@ -97,19 +108,19 @@ export function ProfileInspector({
     const normalizedNextName = normalizeName(draftName);
     const normalizedCurrentName = normalizeName(name ?? "");
     const nameChanged = normalizedNextName !== normalizedCurrentName;
+    const hasPendingDeletes = (selection.pendingDeletes?.length ?? 0) > 0;
 
     if (selection.kind === "none" && (!nameChanged || picture !== null)) {
       setError(PROFILE_ERROR_MESSAGES.invalid_picture);
       return;
     }
 
-    const nextDescriptor =
-      selection.kind === "descriptor" && selection.value !== (picture ?? "")
-        ? selection.value
-        : null;
+    const pictureMaybeChanged =
+      selection.kind === "pending_upload" ||
+      (selection.kind === "descriptor" && selection.value !== (picture ?? ""));
 
-    if (!nameChanged && nextDescriptor === null) {
-      setEditing(false);
+    if (!nameChanged && !pictureMaybeChanged && !hasPendingDeletes) {
+      finishEditing();
       return;
     }
 
@@ -118,6 +129,29 @@ export function ProfileInspector({
     setWaiting(true);
     setWaitingLabel("Saving profile…");
     setError("");
+
+    const resolved = await resolvePictureSelection(selection);
+    if (!mountedRef.current) return;
+    if (!resolved.ok) {
+      inFlightRef.current = false;
+      setWaiting(false);
+      if (resolved.code === "unauthenticated") onUnauthenticated();
+      setError(PICTURE_LIBRARY_ERROR_MESSAGES[resolved.code]);
+      return;
+    }
+
+    const nextDescriptor =
+      resolved.descriptor !== null && resolved.descriptor !== (picture ?? "")
+        ? resolved.descriptor
+        : null;
+
+    if (!nameChanged && nextDescriptor === null) {
+      inFlightRef.current = false;
+      setWaiting(false);
+      setSubmitAttempted(false);
+      finishEditing();
+      return;
+    }
 
     const patch: { name?: string; picture?: string | null } = {};
     if (nameChanged) patch.name = normalizedNextName;
@@ -132,9 +166,9 @@ export function ProfileInspector({
       return;
     }
 
-    setEditing(false);
     setSubmitAttempted(false);
     onProfileUpdated(patchRes.data);
+    finishEditing();
   };
 
   const displayName = name?.trim() ? name.trim() : "Your Account";
@@ -144,7 +178,9 @@ export function ProfileInspector({
       : null
     : picture;
   const previewSrc =
-    editing && selection.kind === "descriptor" ? (selection.previewUrl ?? null) : null;
+    editing && (selection.kind === "descriptor" || selection.kind === "pending_upload")
+      ? (selection.previewUrl ?? null)
+      : null;
   const showNameHint = submitAttempted && !isValidName(draftName);
 
   return (
@@ -167,7 +203,7 @@ export function ProfileInspector({
 
         <div className="landing-dialog-hero org-inspector-hero" data-has-soot="true">
           <div className="landing-dialog-heading">
-            <p className="profile-inspector-eyebrow">Account · Susu Harbor</p>
+            <p className="profile-inspector-eyebrow">Account</p>
             <h2 className="profile-inspector-title">{displayName}</h2>
             {email && <p className="profile-inspector-sub">{email}</p>}
           </div>
@@ -185,26 +221,18 @@ export function ProfileInspector({
 
         <div className="landing-dialog-body profile-inspector-body">
           {!editing ? (
-            <>
-              <p className="landing-dialog-desc" style={{ margin: 0 }}>
-                Your account is signed in with a passkey. Use the Map Legend to toggle layers, or
-                search from the top bar across API keys, organization members, agents, and
-                sandboxes.
-              </p>
-
-              <div className="profile-inspector-actions">
-                <button type="button" className="profile-action-btn" onClick={startEditing}>
-                  Edit profile
-                </button>
-                <button
-                  type="button"
-                  className="profile-action-btn profile-action-btn-primary"
-                  onClick={onEnterHouse}
-                >
-                  Enter your house →
-                </button>
-              </div>
-            </>
+            <div className="profile-inspector-actions">
+              <button type="button" className="profile-action-btn" onClick={startEditing}>
+                Edit profile
+              </button>
+              <button
+                type="button"
+                className="profile-action-btn profile-action-btn-primary"
+                onClick={onEnterHouse}
+              >
+                Manage agents →
+              </button>
+            </div>
           ) : (
             <form
               className="landing-dialog-form profile-inspector-rename"
@@ -233,7 +261,7 @@ export function ProfileInspector({
                   <span className="landing-field-hint">
                     {draftName.trim() === ""
                       ? "Please enter a display name."
-                      : "Names must be 128 bytes or fewer without control characters."}
+                      : "Please enter a shorter, plain display name without invisible characters."}
                   </span>
                 )}
               </div>
@@ -281,9 +309,9 @@ export function ProfileInspector({
                   className="profile-action-btn profile-action-btn-ghost"
                   disabled={waiting}
                   onClick={() => {
-                    setEditing(false);
                     setSubmitAttempted(false);
                     setError("");
+                    finishEditing();
                   }}
                 >
                   Cancel

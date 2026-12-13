@@ -251,7 +251,7 @@ test("create new agent with standard and read-only presets partitions scopes and
 
   // Defaults to clientName and collapses Appearance (including Agent name) by default
   expect(screen.getByText("Claude Code")).toBeInTheDocument();
-  expect(screen.queryByLabelText("Agent name")).toBeNull();
+  expect(screen.getByLabelText("Agent name")).not.toBeVisible();
   expect(screen.queryByRole("button", { name: "Kavi" })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Shuffle" }));
   expect(screen.getByText(/· Preset$/)).toBeInTheDocument();
@@ -271,7 +271,7 @@ test("create new agent with standard and read-only presets partitions scopes and
   // Overlong name validation
   await userEvent.type(nameInput, "a".repeat(257));
   expect(
-    screen.getByText("Agent names must be 256 characters or fewer without control characters."),
+    screen.getByText("Please enter a shorter, plain agent name without invisible characters."),
   ).toBeInTheDocument();
 
   // Valid name + pick sprite + test Read-only then back to Standard (includes requested pages:share)
@@ -335,8 +335,8 @@ test("create new agent with custom unified permissions including advanced sectio
   await userEvent.click(screen.getByLabelText(/Read via MCP/));
   await userEvent.click(screen.getByLabelText(/Edit pages/));
   await userEvent.click(screen.getByText("Advanced account access"));
-  await userEvent.click(screen.getByLabelText(/Revoke members/));
-  await userEvent.click(screen.getByLabelText(/Revoke invitations/));
+  await userEvent.click(screen.getByLabelText(/Delete members/));
+  await userEvent.click(screen.getByLabelText(/Delete invitations/));
   expect(screen.getByText("2 selected")).toBeInTheDocument();
 
   await userEvent.click(screen.getByRole("button", { name: "Approve" }));
@@ -532,4 +532,40 @@ test("in-flight unmount does not update state after unmount", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
   fourth.unmount();
   await act(async () => sessionReq.resolve(null));
+});
+
+test("staged photo upload failure during consent create surfaces error or prompts sign-in", async () => {
+  mocks.fetchOAuthRequest.mockResolvedValue(REQUEST_VIEW);
+  mocks.fetchSession.mockResolvedValue({ userId: "u-1", orgId: "org-1" });
+  mocks.listAllAgents.mockResolvedValue({ ok: true, data: [] });
+  mocks.listLibraryPictures.mockResolvedValue({ ok: true, data: { pictures: [] } });
+  let resolveUpload!: (v: unknown) => void;
+  mocks.uploadLibraryPicture
+    .mockResolvedValueOnce({ ok: false, code: "picture_limit_reached" })
+    .mockResolvedValueOnce({ ok: false, code: "unauthenticated" })
+    .mockImplementationOnce(() => new Promise((r) => (resolveUpload = r)));
+
+  const view = renderAt("/oauth/consent?request=sealed");
+  await screen.findByRole("button", { name: "Approve" });
+  await userEvent.click(screen.getByRole("button", { name: "Customize" }));
+  const fileInput = view.container.querySelector('input[type="file"]') as HTMLInputElement;
+  const file = new File(["png"], "a.png", { type: "image/png" });
+  act(() => {
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    Object.defineProperty(fileInput, "files", { value: dt.files, configurable: true });
+    fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+
+  await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/50-photo limit/);
+
+  await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+  expect(await screen.findByRole("dialog", { name: "dialog-login" })).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole("button", { name: "finish sign-in" }));
+  await screen.findByRole("button", { name: "Approve" });
+  await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+  view.unmount();
+  resolveUpload({ ok: false, code: "unavailable" });
 });

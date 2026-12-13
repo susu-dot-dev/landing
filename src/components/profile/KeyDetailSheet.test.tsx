@@ -45,12 +45,12 @@ beforeEach(() => {
   mocks.revokeKey.mockReset();
 });
 
-test("displays active key modal, collapsible scopes, and dismiss controls", async () => {
+test("displays active key inspector, collapsible scopes, and dismiss controls", async () => {
   const onClose = rs.fn();
   render(<KeyDetailSheet apiKey={ACTIVE_KEY} onClose={onClose} onUpdated={() => {}} />);
 
-  const dialog = screen.getByRole("dialog", { name: "Laptop CLI" });
-  expect(dialog).toBeInTheDocument();
+  const inspector = screen.getByRole("complementary", { name: "Laptop CLI" });
+  expect(inspector).toBeInTheDocument();
   expect(screen.getByText("API Key")).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Laptop CLI" })).toBeInTheDocument();
   expect(screen.getByText("Active")).toBeInTheDocument();
@@ -60,47 +60,35 @@ test("displays active key modal, collapsible scopes, and dismiss controls", asyn
   // Scopes are collapsed by default so primary actions stay visible
   const scopesToggle = screen.getByRole("button", { name: /Scopes/ });
   expect(scopesToggle).toHaveAttribute("aria-expanded", "false");
-  expect(screen.queryByText("default:user")).not.toBeInTheDocument();
+  expect(screen.queryByText("Standard user access")).not.toBeInTheDocument();
 
   await userEvent.click(scopesToggle);
   expect(scopesToggle).toHaveAttribute("aria-expanded", "true");
-  expect(screen.getByText("default:user")).toBeInTheDocument();
-  expect(screen.getByText("key:read")).toBeInTheDocument();
+  expect(screen.getByText("Standard user access")).toBeInTheDocument();
+  expect(screen.getByText("Read API keys")).toBeInTheDocument();
 
   await userEvent.click(scopesToggle);
   expect(scopesToggle).toHaveAttribute("aria-expanded", "false");
-  expect(screen.queryByText("default:user")).not.toBeInTheDocument();
+  expect(screen.queryByText("Standard user access")).not.toBeInTheDocument();
 
   expect(screen.getByRole("button", { name: "Rename" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Revoke key" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Delete key" })).toBeInTheDocument();
 
   await userEvent.click(screen.getByRole("button", { name: "Close key details" }));
-  fireEvent.keyDown(dialog, { key: "Enter" });
-  fireEvent.keyDown(dialog, { key: "Escape" });
-  fireEvent(dialog, new Event("cancel", { cancelable: true }));
-  fireEvent.click(screen.getByRole("heading", { name: "Laptop CLI" }));
-  fireEvent.click(dialog);
-  expect(onClose).toHaveBeenCalledTimes(4);
+  fireEvent.keyDown(window, { key: "Enter" });
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(onClose).toHaveBeenCalledTimes(2);
 });
 
-test("falls back to open attribute when showModal and close are unavailable", () => {
-  const origShowModal = HTMLDialogElement.prototype.showModal;
-  const origClose = HTMLDialogElement.prototype.close;
-  HTMLDialogElement.prototype.showModal = undefined as unknown as typeof origShowModal;
-  HTMLDialogElement.prototype.close = undefined as unknown as typeof origClose;
-
-  try {
-    const { unmount } = render(
-      <KeyDetailSheet apiKey={ACTIVE_KEY} onClose={() => {}} onUpdated={() => {}} />,
-    );
-    const dialog = screen.getByRole("dialog", { name: "Laptop CLI" });
-    expect(dialog).toHaveAttribute("open");
-    unmount();
-    expect(dialog).not.toHaveAttribute("open");
-  } finally {
-    HTMLDialogElement.prototype.showModal = origShowModal;
-    HTMLDialogElement.prototype.close = origClose;
-  }
+test("ignores Escape key while a modal dialog is open on top of the inspector", () => {
+  const onClose = rs.fn();
+  render(<KeyDetailSheet apiKey={ACTIVE_KEY} onClose={onClose} onUpdated={() => {}} />);
+  const openDialog = document.createElement("dialog");
+  openDialog.setAttribute("open", "");
+  document.body.appendChild(openDialog);
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(onClose).not.toHaveBeenCalled();
+  openDialog.remove();
 });
 
 test("renders revoked and expired keys without rename or revoke actions", () => {
@@ -114,11 +102,11 @@ test("renders revoked and expired keys without rename or revoke actions", () => 
   const { rerender } = render(
     <KeyDetailSheet apiKey={revoked} onClose={() => {}} onUpdated={() => {}} />,
   );
-  expect(screen.getByText("Revoked", { selector: ".profile-status-pill" })).toBeInTheDocument();
+  expect(screen.getByText("Deleted", { selector: ".profile-status-pill" })).toBeInTheDocument();
   expect(screen.getByText(formatExpected(1_705_000_000))).toBeInTheDocument();
   expect(screen.getByText("None")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Revoke key" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Delete key" })).not.toBeInTheDocument();
 
   rerender(
     <KeyDetailSheet
@@ -168,14 +156,14 @@ test("renames an active key inline with validation, cancel, and error handling",
   await userEvent.type(screen.getByLabelText("Key name"), "x".repeat(257));
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(
-    screen.getByText("Key names must be 256 characters or fewer without control characters."),
+    screen.getByText("Please enter a shorter, plain key name without invisible characters."),
   ).toBeInTheDocument();
 
   // Server error and edit clearing
   await userEvent.clear(screen.getByLabelText("Key name"));
   await userEvent.type(screen.getByLabelText("Key name"), "Valid Name");
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(/1 and 256/);
+  expect(await screen.findByRole("alert")).toHaveTextContent(/plain key name/i);
 
   await userEvent.type(screen.getByLabelText("Key name"), "!");
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -217,35 +205,35 @@ test("revokes an active key after inline confirmation and handles errors", async
     />,
   );
 
-  await userEvent.click(screen.getByRole("button", { name: "Revoke key" }));
+  await userEvent.click(screen.getByRole("button", { name: "Delete key" }));
   expect(
-    screen.getByText("Revoke this key? Any app or script using it will stop working."),
+    screen.getByText("Delete this key? Any app or script using it will stop working."),
   ).toBeInTheDocument();
 
   // Cancel returns to view mode
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(
-    screen.queryByText("Revoke this key? Any app or script using it will stop working."),
+    screen.queryByText("Delete this key? Any app or script using it will stop working."),
   ).not.toBeInTheDocument();
 
   // Confirm -> network error
-  await userEvent.click(screen.getByRole("button", { name: "Revoke key" }));
-  await userEvent.click(screen.getByRole("button", { name: "Revoke key" }));
+  await userEvent.click(screen.getByRole("button", { name: "Delete key" }));
+  await userEvent.click(screen.getByRole("button", { name: "Delete key" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(/Can't reach the server/);
 
   // Confirm -> unauthenticated
-  await userEvent.click(screen.getByRole("button", { name: "Revoke key" }));
+  await userEvent.click(screen.getByRole("button", { name: "Delete key" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(/session ended/i);
   expect(onUnauthenticated).toHaveBeenCalledTimes(1);
 
   // Confirm -> waiting + double-click guard + success
-  const confirmBtn = screen.getByRole("button", { name: "Revoke key" });
+  const confirmBtn = screen.getByRole("button", { name: "Delete key" });
   act(() => {
     confirmBtn.click();
     confirmBtn.click();
   });
   expect(mocks.revokeKey).toHaveBeenCalledTimes(3);
-  expect(screen.getByRole("status")).toHaveTextContent("Revoking API key…");
+  expect(screen.getByRole("status")).toHaveTextContent("Deleting API key…");
 
   const revoked: ApiKey = { ...ACTIVE_KEY, status: "revoked", revokedAt: 1_706_000_000 };
   await act(async () => pending.resolve({ ok: true, data: revoked }));
@@ -288,8 +276,8 @@ test("resets mode when switching keys and ignores completions after unmount", as
   const second = render(
     <KeyDetailSheet apiKey={ACTIVE_KEY} onClose={() => {}} onUpdated={onUpdated} />,
   );
-  await userEvent.click(screen.getByRole("button", { name: "Revoke key" }));
-  await userEvent.click(screen.getByRole("button", { name: "Revoke key" }));
+  await userEvent.click(screen.getByRole("button", { name: "Delete key" }));
+  await userEvent.click(screen.getByRole("button", { name: "Delete key" }));
   second.unmount();
   await act(async () => revokePending.resolve({ ok: true, data: ACTIVE_KEY }));
   expect(onUpdated).not.toHaveBeenCalled();

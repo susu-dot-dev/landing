@@ -10,11 +10,13 @@ import { CreateAgentDialog } from "./CreateAgentDialog";
 const mocks = rs.hoisted(() => ({
   createAgent: rs.fn(),
   listLibraryPictures: rs.fn(),
+  uploadLibraryPicture: rs.fn(),
 }));
 
 rs.mock("@/lib/pictureLibrary", () => ({
   ...actualPictureLibrary,
   listLibraryPictures: mocks.listLibraryPictures,
+  uploadLibraryPicture: mocks.uploadLibraryPicture,
 }));
 
 rs.mock("@/lib/agents", () => ({
@@ -144,23 +146,26 @@ test("validates name, picks sprite/sandbox/custom permissions, creates agent, an
     </div>,
   );
 
-  // Validation hints for empty and oversized name
+  // Default name is "Agent" and hidden under Customize; clearing it shows validation hints
+  await userEvent.click(screen.getByRole("button", { name: "Customize" }));
+  const nameInput = screen.getByLabelText("Agent name");
+  expect(nameInput).toHaveValue("Agent");
+  await userEvent.clear(nameInput);
+  await userEvent.click(screen.getByRole("button", { name: "Done" }));
   await userEvent.click(screen.getByRole("button", { name: "Create agent" }));
   expect(screen.getByText("Please enter a name for this agent.")).toBeInTheDocument();
 
-  const nameInput = screen.getByLabelText("Agent name");
-  await userEvent.type(nameInput, "x".repeat(260));
+  await userEvent.type(screen.getByLabelText("Agent name"), "x".repeat(260));
   await userEvent.click(screen.getByRole("button", { name: "Create agent" }));
   expect(
-    screen.getByText("Agent names must be 256 characters or fewer without control characters."),
+    screen.getByText("Please enter a shorter, plain agent name without invisible characters."),
   ).toBeInTheDocument();
 
-  await userEvent.clear(nameInput);
-  await userEvent.type(nameInput, "Docs Helper");
+  await userEvent.clear(screen.getByLabelText("Agent name"));
+  await userEvent.type(screen.getByLabelText("Agent name"), "Docs Helper");
 
-  // Shuffle, expand Appearance, pick Tara sprite and Staging sandbox
+  // Shuffle, pick Tara sprite and Staging sandbox
   await userEvent.click(screen.getByRole("button", { name: "Shuffle" }));
-  await userEvent.click(screen.getByRole("button", { name: "Customize" }));
   await userEvent.click(screen.getByRole("button", { name: "Tara" }));
   await userEvent.selectOptions(screen.getByLabelText("Sandbox (optional)"), "sbx-1");
 
@@ -243,6 +248,8 @@ test("handles API errors, unauthenticated callback, in-flight guard, dialog dism
   fireEvent.click(dialog);
   expect(onClose).toHaveBeenCalledTimes(3);
 
+  await userEvent.click(screen.getByRole("button", { name: "Customize" }));
+  await userEvent.clear(screen.getByLabelText("Agent name"));
   await userEvent.type(screen.getByLabelText("Agent name"), "Bot");
   const submitBtn = screen.getByRole("button", { name: "Create agent" });
   await userEvent.click(submitBtn);
@@ -306,7 +313,6 @@ test("supports environments without showModal/close and missing clipboard", asyn
   mocks.createAgent.mockResolvedValueOnce({ ok: true, data: created });
 
   const { rerender } = render(<CreateAgentDialog open onClose={rs.fn()} onCreated={rs.fn()} />);
-  await userEvent.type(screen.getByLabelText("Agent name"), "Fallback");
   await userEvent.click(screen.getByRole("button", { name: "Create agent" }));
   await userEvent.click(screen.getByRole("button", { name: "Copy" }));
 
@@ -333,8 +339,9 @@ test("rejects invalid empty monogram and allows creating an agent with a monogra
   mocks.createAgent.mockResolvedValueOnce({ ok: true, data: created });
 
   render(<CreateAgentDialog open onClose={rs.fn()} onCreated={rs.fn()} />);
-  await userEvent.type(screen.getByLabelText("Agent name"), "Mono Bot");
   await userEvent.click(screen.getByRole("button", { name: "Customize" }));
+  await userEvent.clear(screen.getByLabelText("Agent name"));
+  await userEvent.type(screen.getByLabelText("Agent name"), "Mono Bot");
   await userEvent.click(screen.getByRole("button", { name: "Initials" }));
   await userEvent.clear(screen.getByLabelText(/Initials/));
   await userEvent.click(screen.getByRole("button", { name: "Done" }));
@@ -358,4 +365,37 @@ test("rejects invalid empty monogram and allows creating an agent with a monogra
   expect(mocks.createAgent).toHaveBeenCalledWith(
     expect.objectContaining({ name: "Mono Bot", picture: "monogram:moss:MB" }),
   );
+});
+
+test("handles staged photo upload failure on create", async () => {
+  const onUnauthenticated = rs.fn();
+  let resolveUpload!: (v: unknown) => void;
+  mocks.uploadLibraryPicture
+    .mockResolvedValueOnce({ ok: false, code: "unauthenticated" })
+    .mockResolvedValueOnce({ ok: false, code: "picture_limit_reached" })
+    .mockImplementationOnce(() => new Promise((r) => (resolveUpload = r)));
+
+  const { container, unmount } = render(
+    <CreateAgentDialog
+      open
+      onClose={rs.fn()}
+      onCreated={rs.fn()}
+      onUnauthenticated={onUnauthenticated}
+    />,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Customize" }));
+  const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+  fireEvent.change(fileInput, {
+    target: { files: [new File(["png"], "a.png", { type: "image/png" })] },
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Create agent" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/session ended/i);
+  expect(onUnauthenticated).toHaveBeenCalledTimes(1);
+
+  await userEvent.click(screen.getByRole("button", { name: "Create agent" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/50-photo limit/);
+
+  await userEvent.click(screen.getByRole("button", { name: "Create agent" }));
+  unmount();
+  resolveUpload({ ok: false, code: "unavailable" });
 });

@@ -161,7 +161,7 @@ export function OrgInspector({
           <div className="landing-dialog-topbar">
             <span className="landing-dialog-brand" aria-hidden="true">
               <span className="landing-dialog-seal" />
-              Member
+              susu.dev
             </span>
             <button
               type="button"
@@ -181,10 +181,10 @@ export function OrgInspector({
               <h2 className="profile-inspector-title">{displayName}</h2>
               <div className="profile-member-badges">
                 <span className="profile-status-pill" data-status={member.status}>
-                  {member.status === "active" ? "Active" : "Revoked"}
+                  {member.status === "active" ? "Active" : "Deleted"}
                 </span>
                 <span className="profile-role-pill" data-admin={member.admin ? "true" : undefined}>
-                  {member.status === "revoked" ? "Revoked" : member.admin ? "Admin" : "Member"}
+                  {member.status === "revoked" ? "Deleted" : member.admin ? "Admin" : "Member"}
                 </span>
               </div>
             </div>
@@ -207,7 +207,7 @@ export function OrgInspector({
               </div>
               {member.revokedAt !== undefined && (
                 <div className="profile-inspector-meta-row">
-                  <dt>Revoked</dt>
+                  <dt>Deleted</dt>
                   <dd>{formatUnixDate(member.revokedAt)}</dd>
                 </div>
               )}
@@ -217,7 +217,7 @@ export function OrgInspector({
               <p role="status" aria-live="polite" className="landing-dialog-status">
                 <span className="landing-dialog-status-row">
                   <span className="landing-dialog-pulse" aria-hidden="true" />
-                  {memberAction === "revoke" ? "Revoking member…" : "Updating role…"}
+                  {memberAction === "revoke" ? "Deleting member…" : "Updating role…"}
                 </span>
               </p>
             )}
@@ -241,7 +241,7 @@ export function OrgInspector({
                     className="profile-action-btn profile-action-btn-primary"
                     onClick={onEnterHouse}
                   >
-                    Enter your house →
+                    Manage agents →
                   </button>
                 )}
               </div>
@@ -268,7 +268,7 @@ export function OrgInspector({
                       setError("");
                     }}
                   >
-                    Revoke member
+                    Delete member
                   </button>
                 )}
               </div>
@@ -313,7 +313,7 @@ export function OrgInspector({
               memberAction === "revoke" && (
                 <div className="profile-inspector-revoke">
                   <p className="profile-inspector-confirm">
-                    Revoke {displayName}? Their account will be permanently disabled.
+                    Delete {displayName}? Their account will be permanently disabled.
                   </p>
                   <div className="profile-inspector-actions">
                     <button
@@ -322,7 +322,7 @@ export function OrgInspector({
                       disabled={waiting}
                       onClick={() => void handleRevokeConfirm(member)}
                     >
-                      Revoke member
+                      Delete member
                     </button>
                     <button
                       type="button"
@@ -353,7 +353,7 @@ export function OrgInspector({
         <div className="landing-dialog-topbar">
           <span className="landing-dialog-brand" aria-hidden="true">
             <span className="landing-dialog-seal" />
-            Organization
+            susu.dev
           </span>
           <button
             type="button"
@@ -454,7 +454,7 @@ export function OrgInspector({
                 />
                 {showNameHint && (
                   <span className="landing-field-hint">
-                    Enter a name between 1 and 256 characters without control characters.
+                    Please enter a shorter, plain organization name without invisible characters.
                   </span>
                 )}
               </div>

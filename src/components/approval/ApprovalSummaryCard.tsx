@@ -100,7 +100,7 @@ export function ApprovalSummaryCard({
         {approval.publicKey && (
           <div className="approval-sealed-note">
             <span className="approval-sealed-badge">Encrypted</span>
-            <span>Response secret sealed to requester&apos;s public key.</span>
+            <span>Only the requesting device can read the response.</span>
           </div>
         )}
       </div>
