@@ -183,12 +183,15 @@
 .consent-agent-sprite {
   width: 44px;
   height: 44px;
+  flex-shrink: 0;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--sheet-ink) 18%, transparent));
+}
+
+.consent-agent-sprite:not(.picture-avatar) {
   padding: 3px;
   border-radius: 6px;
   background: color-mix(in srgb, var(--sheet-ink) 10%, transparent);
   object-fit: contain;
-  flex-shrink: 0;
-  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--sheet-ink) 18%, transparent));
 }
 
 .consent-agent-info {

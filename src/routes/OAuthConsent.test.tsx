@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { RouterProvider } from "react-router";
 import * as actualAgents from "@/lib/agents" with { rstest: "importActual" };
 import * as actualOAuth from "@/lib/oauth" with { rstest: "importActual" };
+import * as actualPictureLibrary from "@/lib/pictureLibrary" with { rstest: "importActual" };
 import { createTestRouter } from "@/router";
 
 type DialogProps = { open: boolean; mode: string; onSignedIn: () => void; onClose: () => void };
@@ -26,6 +27,8 @@ const mocks = rs.hoisted(() => ({
   submitConsent: rs.fn(),
   fetchOAuthRequest: rs.fn(),
   listAllAgents: rs.fn(),
+  listLibraryPictures: rs.fn(),
+  uploadLibraryPicture: rs.fn(),
 }));
 
 rs.mock("@/lib/session", () => ({ fetchSession: mocks.fetchSession }));
@@ -38,6 +41,11 @@ rs.mock("@/lib/oauth", () => ({
 rs.mock("@/lib/agents", () => ({
   ...actualAgents,
   listAllAgents: mocks.listAllAgents,
+}));
+rs.mock("@/lib/pictureLibrary", () => ({
+  ...actualPictureLibrary,
+  listLibraryPictures: mocks.listLibraryPictures,
+  uploadLibraryPicture: mocks.uploadLibraryPicture,
 }));
 rs.mock("@/components/landing/LoginDialog", () => ({ LoginDialog: FakeDialog }));
 
@@ -74,7 +82,7 @@ const ACTIVE_AGENT: actualAgents.Agent = {
   status: "active",
   createdAt: 1700000000,
   labels: [],
-  profile: { sprite: "cape" },
+  picture: "sprite:cape",
 };
 
 const BARE_AGENT: actualAgents.Agent = {
@@ -85,7 +93,6 @@ const BARE_AGENT: actualAgents.Agent = {
   status: "active",
   createdAt: 1700000001,
   labels: [],
-  profile: {},
 };
 
 const renderAt = (path: string) => render(<RouterProvider router={createTestRouter([path])} />);
@@ -105,6 +112,8 @@ beforeEach(() => {
   mocks.submitConsent.mockReset();
   mocks.fetchOAuthRequest.mockReset().mockResolvedValue(REQUEST_VIEW);
   mocks.listAllAgents.mockReset().mockResolvedValue({ ok: true, data: [] });
+  mocks.listLibraryPictures.mockReset().mockResolvedValue({ ok: true, data: { pictures: [] } });
+  mocks.uploadLibraryPicture.mockReset();
   rs.stubGlobal("location", { ...window.location, assign });
 });
 
@@ -240,13 +249,26 @@ test("create new agent with standard and read-only presets partitions scopes and
   await userEvent.click(screen.getByRole("button", { name: "Use an existing agent" }));
   await userEvent.click(screen.getByRole("button", { name: "Create new agent" }));
 
-  // Empty name validation
+  // Defaults to clientName and collapses Appearance (including Agent name) by default
+  expect(screen.getByText("Claude Code")).toBeInTheDocument();
+  expect(screen.queryByLabelText("Agent name")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Kavi" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Shuffle" }));
+  expect(screen.getByText(/· Preset$/)).toBeInTheDocument();
+
+  // Expand Appearance to customize Agent name and sprite
+  await userEvent.click(screen.getByRole("button", { name: "Customize" }));
+  const nameInput = screen.getByLabelText("Agent name");
+  expect(nameInput).toHaveValue("Claude Code");
+
+  // Empty name validation after clearing default
+  await userEvent.clear(nameInput);
+  expect(screen.getByText("Untitled agent")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Approve" }));
   expect(screen.getByText("Please enter a name for this agent.")).toBeInTheDocument();
   expect(mocks.submitConsent).not.toHaveBeenCalled();
 
   // Overlong name validation
-  const nameInput = screen.getByLabelText("Agent name");
   await userEvent.type(nameInput, "a".repeat(257));
   expect(
     screen.getByText("Agent names must be 256 characters or fewer without control characters."),
@@ -273,7 +295,7 @@ test("create new agent with standard and read-only presets partitions scopes and
   expect(mocks.submitConsent).toHaveBeenCalledWith("sealed", true, {
     new: {
       name: "My MCP Agent",
-      profile: { sprite: "nehru" },
+      picture: "sprite:nehru",
       scopes: expected.scopes,
       appScopes: expected.appScopes,
     },
@@ -298,8 +320,11 @@ test("create new agent with custom unified permissions including advanced sectio
   expect(await screen.findByRole("heading", { name: "Authorize mcp.example" })).toBeInTheDocument();
   expect(screen.getByText("Sign-in identity")).toBeInTheDocument();
 
+  await userEvent.click(await screen.findByRole("button", { name: "Customize" }));
   const nameInput = screen.getByLabelText("Agent name");
   expect(nameInput).toHaveAttribute("placeholder", "e.g. Claude Code");
+  expect(nameInput).toHaveValue("mcp.example");
+  await userEvent.clear(nameInput);
   await userEvent.type(nameInput, "Custom Bot");
 
   // Start from Read-only, then switch to Custom so selection carries over
@@ -319,11 +344,93 @@ test("create new agent with custom unified permissions including advanced sectio
   expect(mocks.submitConsent).toHaveBeenCalledWith("sealed", true, {
     new: {
       name: "Custom Bot",
-      profile: { sprite: expect.stringMatching(/^(courier|blazer|cape|coat|nehru|sari)$/) },
+      picture: expect.stringMatching(/^sprite:(courier|blazer|cape|coat|nehru|sari)$/),
       scopes: ["agent:read", "org:read", "directory:read", "member:revoke", "invitation:revoke"],
       appScopes: ["pages:read", "pages:write"],
     },
   });
+});
+
+test("create new agent rejects invalid empty monogram on consent", async () => {
+  mocks.fetchSession.mockResolvedValue(SESSION);
+  mocks.fetchOAuthRequest.mockResolvedValue({
+    ...REQUEST_VIEW,
+    clientHost: null,
+    clientName: null,
+  });
+  mocks.listAllAgents.mockResolvedValue({ ok: true, data: [] });
+
+  renderAt("/oauth/consent?request=sealed");
+  await userEvent.click(await screen.findByRole("button", { name: "Customize" }));
+  const nameInput = screen.getByLabelText("Agent name");
+  expect(nameInput).toHaveValue("");
+  await userEvent.type(nameInput, "Mono Bot");
+  await userEvent.click(screen.getByRole("button", { name: "Initials" }));
+  await userEvent.clear(screen.getByLabelText(/Initials/));
+  expect(screen.getByText(/No picture/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/selected picture isn't valid/);
+  expect(mocks.submitConsent).not.toHaveBeenCalled();
+
+  // Shuffle from incomplete initials recovers to a preset; Shuffle in preset/initials cycles.
+  await userEvent.click(screen.getByRole("button", { name: "Shuffle" }));
+  expect(screen.getByText(/· Preset$/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Initials" }));
+  expect(screen.getByText(/initials$/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Shuffle" }));
+  expect(screen.getByText(/initials$/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(screen.queryByRole("button", { name: "Initials" })).toBeNull();
+});
+
+test("create new agent with photo from library submits picture:<id> in one consent call", async () => {
+  mocks.fetchSession.mockResolvedValue(SESSION);
+  mocks.fetchOAuthRequest.mockResolvedValue(REQUEST_VIEW);
+  mocks.listAllAgents.mockResolvedValue({ ok: true, data: [] });
+  mocks.listLibraryPictures.mockResolvedValueOnce({
+    ok: true,
+    data: {
+      pictures: [
+        {
+          id: "pic_1",
+          url: "https://auth.susu.dev/picture/tok1/256",
+          descriptor: "picture:pic_1",
+          inUse: 0,
+          createdAt: 1700000001,
+        },
+      ],
+    },
+  });
+  mocks.submitConsent.mockResolvedValueOnce({ ok: true, redirect: REDIRECT });
+
+  renderAt("/oauth/consent?request=sealed");
+  await userEvent.click(await screen.findByRole("button", { name: "Customize" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Select photo" }));
+  expect(screen.getByText(/Uploaded photo/)).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(assign).toHaveBeenCalledWith(REDIRECT));
+  expect(mocks.submitConsent).toHaveBeenCalledWith(
+    "sealed",
+    true,
+    expect.objectContaining({
+      new: expect.objectContaining({
+        name: "Claude Code",
+        picture: "picture:pic_1",
+      }),
+    }),
+  );
+});
+
+test("Photos tab triggers sign-in dialog when picture library returns unauthenticated", async () => {
+  mocks.fetchSession.mockResolvedValue(SESSION);
+  mocks.fetchOAuthRequest.mockResolvedValue(REQUEST_VIEW);
+  mocks.listAllAgents.mockResolvedValue({ ok: true, data: [] });
+  mocks.listLibraryPictures.mockResolvedValueOnce({ ok: false, code: "unauthenticated" });
+
+  renderAt("/oauth/consent?request=sealed");
+  await userEvent.click(await screen.findByRole("button", { name: "Customize" }));
+  expect(await screen.findByRole("dialog", { name: "dialog-login" })).toBeInTheDocument();
 });
 
 test("Deny sends approve: false and follows access_denied redirect", async () => {

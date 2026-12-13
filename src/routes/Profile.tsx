@@ -14,6 +14,7 @@ import {
   listKeys,
 } from "@/lib/keys";
 import { listMembers, listOrgs, type Org, type OrgMember } from "@/lib/orgs";
+import type { UserProfile } from "@/lib/profile";
 import { fetchSession, logout } from "@/lib/session";
 
 // Guard against a server that never stops returning a pagination cursor.
@@ -87,6 +88,8 @@ export function Profile() {
   const [userId, setUserId] = useState<string | null>(null);
   const [userOrgId, setUserOrgId] = useState<string | null>(null);
   const [userName, setUserName] = useState<string | null>(null);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [userPicture, setUserPicture] = useState<string | null>(null);
   const [keys, setKeys] = useState<ApiKey[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [orgs, setOrgs] = useState<Org[]>([]);
@@ -143,6 +146,8 @@ export function Profile() {
     setUserId(session.userId);
     setUserOrgId(session.orgId || null);
     setUserName(session.name);
+    setUserEmail(session.email);
+    setUserPicture(session.picture);
     setKeys(keysResult.keys);
     setAgents(loadedAgents);
     setOrgs(loadedOrgs);
@@ -187,6 +192,23 @@ export function Profile() {
     setMembers((current) => current.map((member) => (member.id === updated.id ? updated : member)));
   }, []);
 
+  const handleProfileUpdated = useCallback((updated: UserProfile) => {
+    setUserName(updated.name ?? null);
+    setUserEmail(updated.email ?? null);
+    setUserPicture(updated.picture ?? null);
+    setMembers((current) =>
+      current.map((member) => {
+        if (member.id !== updated.id) return member;
+        const next: OrgMember = { ...member };
+        if (updated.name !== undefined) next.name = updated.name;
+        else delete next.name;
+        if (updated.picture !== undefined) next.picture = updated.picture;
+        else delete next.picture;
+        return next;
+      }),
+    );
+  }, []);
+
   const handleUnauthenticated = useCallback(() => {
     setStatus("signed_out");
     setAuthMode("login");
@@ -207,6 +229,8 @@ export function Profile() {
     setUserId(null);
     setUserOrgId(null);
     setUserName(null);
+    setUserEmail(null);
+    setUserPicture(null);
     setKeys([]);
     setAgents([]);
     setOrgs([]);
@@ -243,6 +267,7 @@ export function Profile() {
     return (
       <AgentHouse
         userName={userName}
+        userPicture={userPicture}
         agents={agents}
         sandboxes={sandboxes}
         palette={palette}
@@ -267,6 +292,8 @@ export function Profile() {
       userId={userId}
       userOrgId={userOrgId}
       userName={userName}
+      userEmail={userEmail}
+      userPicture={userPicture}
       keys={keys}
       agents={agents}
       orgs={orgs}
@@ -284,6 +311,7 @@ export function Profile() {
       onKeyCreated={handleKeyCreated}
       onKeyUpdated={handleKeyUpdated}
       onAgentCreated={handleAgentCreated}
+      onProfileUpdated={handleProfileUpdated}
       onOrgUpdated={handleOrgUpdated}
       onSandboxCreated={handleSandboxCreated}
       onSandboxDeleted={handleSandboxDeleted}

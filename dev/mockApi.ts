@@ -71,22 +71,23 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
-function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+function readRawBody(req: IncomingMessage): Promise<Buffer> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => chunks.push(chunk));
-    req.on("end", () => {
-      try {
-        const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
-        resolve(
-          typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : {},
-        );
-      } catch {
-        resolve({});
-      }
-    });
-    req.on("error", () => resolve({}));
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", () => resolve(Buffer.alloc(0)));
   });
+}
+
+async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const raw = await readRawBody(req);
+  try {
+    const parsed = JSON.parse(raw.toString("utf8")) as unknown;
+    return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
 }
 
 const DEMO_OAUTH_REQUEST = {
@@ -111,7 +112,7 @@ interface MockAgent {
   createdAt: number;
   labels: string[];
   sandboxId?: string;
-  profile: { sprite?: string };
+  picture?: string;
 }
 
 function createInitialAgents(): MockAgent[] {
@@ -124,7 +125,7 @@ function createInitialAgents(): MockAgent[] {
       status: "active",
       createdAt: NOW_SECONDS - 42 * DAY_SECONDS,
       labels: ["cli"],
-      profile: { sprite: "courier" },
+      picture: "sprite:courier",
     },
     {
       id: "ag_demo_2",
@@ -134,7 +135,7 @@ function createInitialAgents(): MockAgent[] {
       status: "active",
       createdAt: NOW_SECONDS - 18 * DAY_SECONDS,
       labels: [],
-      profile: { sprite: "blazer" },
+      picture: "monogram:indigo:RS",
     },
     {
       id: "ag_demo_3",
@@ -145,7 +146,7 @@ function createInitialAgents(): MockAgent[] {
       createdAt: NOW_SECONDS - 4 * DAY_SECONDS,
       labels: ["ci"],
       sandboxId: "org_sbx_1",
-      profile: { sprite: "cape" },
+      picture: "sprite:cape",
     },
     {
       id: "ag_demo_5",
@@ -156,7 +157,7 @@ function createInitialAgents(): MockAgent[] {
       createdAt: NOW_SECONDS - 2 * DAY_SECONDS,
       labels: ["qa"],
       sandboxId: "org_sbx_3",
-      profile: { sprite: "sari" },
+      picture: "monogram:moss:QA",
     },
     {
       id: "ag_demo_4",
@@ -167,7 +168,7 @@ function createInitialAgents(): MockAgent[] {
       createdAt: NOW_SECONDS - 90 * DAY_SECONDS,
       revokedAt: NOW_SECONDS - 10 * DAY_SECONDS,
       labels: [],
-      profile: { sprite: "coat" },
+      picture: "sprite:coat",
     },
   ];
 }
@@ -189,6 +190,7 @@ interface MockMember {
   id: string;
   orgId: string;
   name?: string;
+  picture?: string;
   admin: boolean;
   status: "active" | "revoked";
   createdAt: number;
@@ -250,6 +252,7 @@ function createInitialMembers(): MockMember[] {
       id: "user_demo",
       orgId: "org_demo",
       name: "Demo User",
+      picture: "monogram:vermilion:DU",
       admin: true,
       status: "active",
       createdAt: NOW_SECONDS - 180 * DAY_SECONDS,
@@ -258,6 +261,7 @@ function createInitialMembers(): MockMember[] {
       id: "user_hana",
       orgId: "org_demo",
       name: "Hana Takahashi",
+      picture: "sprite:sari",
       admin: true,
       status: "active",
       createdAt: NOW_SECONDS - 165 * DAY_SECONDS,
@@ -266,6 +270,7 @@ function createInitialMembers(): MockMember[] {
       id: "user_mira",
       orgId: "org_demo",
       name: "Mira Solis",
+      picture: "monogram:indigo:MS",
       admin: false,
       status: "active",
       createdAt: NOW_SECONDS - 140 * DAY_SECONDS,
@@ -274,6 +279,7 @@ function createInitialMembers(): MockMember[] {
       id: "user_kofi",
       orgId: "org_demo",
       name: "Kofi Mensah",
+      picture: "monogram:ochre:KM",
       admin: false,
       status: "active",
       createdAt: NOW_SECONDS - 115 * DAY_SECONDS,
@@ -333,6 +339,67 @@ function createInitialMembers(): MockMember[] {
 let mockAgents: MockAgent[] = createInitialAgents();
 let mockOrgs: MockOrg[] = createInitialOrgs();
 let mockMembers: MockMember[] = createInitialMembers();
+let mockProfile = {
+  id: "user_demo",
+  orgId: "org_demo",
+  role: "admin",
+  name: "Demo User",
+  email: "demo@susu.dev",
+  picture: "monogram:vermilion:DU",
+};
+interface MockLibraryPicture {
+  id: string;
+  token: string;
+  url: string;
+  descriptor: string;
+  createdAt: number;
+}
+
+const mockUploadedPictures = new Map<string, { body: Buffer; contentType: string }>();
+let mockLibraryPictures: MockLibraryPicture[] = [];
+let mockPictureCounter = 1;
+
+function countPictureInUse(url: string): number {
+  let count = 0;
+  if (mockProfile.picture === url) count += 1;
+  for (const agent of mockAgents) {
+    if (agent.status === "active" && agent.picture === url) count += 1;
+  }
+  return count;
+}
+
+function presentLibraryPicture(item: MockLibraryPicture) {
+  return {
+    id: item.id,
+    url: item.url,
+    descriptor: item.descriptor,
+    inUse: countPictureInUse(item.url),
+    createdAt: item.createdAt,
+  };
+}
+
+function resolveMockPicture(value: string): string | null {
+  if (value.startsWith("picture:")) {
+    const id = value.slice("picture:".length);
+    const match = mockLibraryPictures.find((item) => item.id === id);
+    return match ? match.url : null;
+  }
+  return value;
+}
+
+function syncDemoUserMember(): void {
+  mockMembers = mockMembers.map((member) =>
+    member.id === mockProfile.id
+      ? {
+          ...member,
+          name: mockProfile.name,
+          ...(mockProfile.picture !== ""
+            ? { picture: mockProfile.picture }
+            : { picture: undefined }),
+        }
+      : member,
+  );
+}
 
 const DEMO_KEYS = [
   {
@@ -362,6 +429,7 @@ export function mockApiMiddleware(
   const rawUrl = req.url ?? "";
   if (
     !rawUrl.startsWith("/api/") &&
+    !rawUrl.startsWith("/picture/") &&
     rawUrl !== "/oauth/userinfo" &&
     !rawUrl.startsWith("/oauth/userinfo?")
   ) {
@@ -374,11 +442,39 @@ export function mockApiMiddleware(
   const method = (req.method ?? "GET").toUpperCase();
   const scenario = resolveScenario(req);
 
+  const pictureServeMatch = /^\/picture\/([^/]+)\/(64|256)$/.exec(path);
+  if (pictureServeMatch && (method === "GET" || method === "HEAD")) {
+    const token = pictureServeMatch[1] ?? "";
+    const stored = mockUploadedPictures.get(token);
+    if (!stored) {
+      sendJson(res, 404, { error: { code: "picture_not_found" } });
+      return;
+    }
+    res.statusCode = 200;
+    res.setHeader("Content-Type", stored.contentType);
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.end(method === "HEAD" ? undefined : stored.body);
+    return;
+  }
+
+  const isPictureUploadRoute = method === "POST" && path === "/api/pictures";
+
   if (method !== "GET" && method !== "HEAD") {
     const contentType = req.headers["content-type"];
     const mediaType =
       typeof contentType === "string" ? contentType.split(";")[0]?.trim().toLowerCase() : "";
-    if (mediaType !== "application/json") {
+    if (isPictureUploadRoute) {
+      if (mediaType !== "image/png" && mediaType !== "image/jpeg" && mediaType !== "image/webp") {
+        sendJson(res, 415, {
+          error: {
+            code: "unsupported_media_type",
+            message: "request Content-Type must be image/png, image/jpeg, or image/webp",
+          },
+        });
+        return;
+      }
+    } else if (mediaType !== "application/json") {
       sendJson(res, 415, {
         error: {
           code: "unsupported_media_type",
@@ -394,14 +490,144 @@ export function mockApiMiddleware(
       sendJson(res, 401, { error: "unauthenticated" });
     } else {
       sendJson(res, 200, {
-        sub: "user_demo",
-        oid: "org_demo",
-        name: "Demo User",
-        email: "demo@susu.dev",
+        sub: mockProfile.id,
+        oid: mockProfile.orgId,
+        name: mockProfile.name,
+        email: mockProfile.email,
         email_verified: false,
+        ...(mockProfile.picture !== "" ? { picture: mockProfile.picture } : {}),
       });
     }
     return;
+  }
+
+  if (path === "/api/profile") {
+    if (scenario === "signed-out") {
+      sendJson(res, 401, { error: { code: "unauthenticated" } });
+      return;
+    }
+    if (method === "GET") {
+      sendJson(res, 200, {
+        ...mockProfile,
+        ...(mockProfile.picture !== "" ? { picture: mockProfile.picture } : { picture: undefined }),
+      });
+      return;
+    }
+    if (method === "PATCH") {
+      void readJsonBody(req).then((body) => {
+        const nextName = typeof body.name === "string" ? body.name.trim() : undefined;
+        if (nextName !== undefined && nextName.length === 0) {
+          sendJson(res, 400, { error: { code: "invalid_name" } });
+          return;
+        }
+        const rawPicture =
+          body.picture === null ? "" : typeof body.picture === "string" ? body.picture : undefined;
+        let nextPicture = rawPicture;
+        if (typeof rawPicture === "string" && rawPicture !== "") {
+          const resolved = resolveMockPicture(rawPicture);
+          if (resolved === null) {
+            sendJson(res, 404, { error: { code: "picture_not_found" } });
+            return;
+          }
+          nextPicture = resolved;
+        }
+        if (nextName === undefined && nextPicture === undefined) {
+          sendJson(res, 400, { error: { code: "profile_nothing_to_change" } });
+          return;
+        }
+        mockProfile = {
+          ...mockProfile,
+          ...(nextName !== undefined ? { name: nextName } : {}),
+          ...(nextPicture !== undefined ? { picture: nextPicture } : {}),
+        };
+        syncDemoUserMember();
+        sendJson(res, 200, {
+          id: mockProfile.id,
+          orgId: mockProfile.orgId,
+          role: mockProfile.role,
+          name: mockProfile.name,
+          email: mockProfile.email,
+          ...(mockProfile.picture !== "" ? { picture: mockProfile.picture } : {}),
+        });
+      });
+      return;
+    }
+  }
+
+  if (path === "/api/pictures") {
+    if (scenario === "signed-out") {
+      sendJson(res, 401, { error: { code: "unauthenticated" } });
+      return;
+    }
+    if (method === "GET") {
+      sendJson(res, 200, {
+        pictures: mockLibraryPictures.map(presentLibraryPicture),
+      });
+      return;
+    }
+    if (method === "POST") {
+      if (mockLibraryPictures.length >= 50) {
+        sendJson(res, 409, { error: { code: "picture_limit_reached" } });
+        return;
+      }
+      const contentType =
+        String(req.headers["content-type"] ?? "image/png")
+          .split(";")[0]
+          ?.trim()
+          .toLowerCase() ?? "image/png";
+      void readRawBody(req).then((raw) => {
+        if (raw.length === 0) {
+          sendJson(res, 400, { error: { code: "invalid_picture_image" } });
+          return;
+        }
+        if (raw.length > 1_048_576) {
+          sendJson(res, 413, { error: { code: "body_too_large" } });
+          return;
+        }
+        const seq = mockPictureCounter++;
+        const id = `pic_demo_${seq}`;
+        const token = String(seq).padStart(32, "0");
+        mockUploadedPictures.set(token, { body: raw, contentType });
+        const item: MockLibraryPicture = {
+          id,
+          token,
+          url: `/picture/${token}/256`,
+          descriptor: `picture:${id}`,
+          createdAt: Math.floor(Date.now() / 1000),
+        };
+        mockLibraryPictures = [item, ...mockLibraryPictures];
+        sendJson(res, 201, presentLibraryPicture(item));
+      });
+      return;
+    }
+  }
+
+  const pictureItemMatch = /^\/api\/pictures\/([^/]+)$/.exec(path);
+  if (pictureItemMatch) {
+    if (scenario === "signed-out") {
+      sendJson(res, 401, { error: { code: "unauthenticated" } });
+      return;
+    }
+    const pictureId = decodeURIComponent(pictureItemMatch[1] ?? "");
+    const existing = mockLibraryPictures.find((item) => item.id === pictureId);
+    if (!existing) {
+      sendJson(res, 404, { error: { code: "picture_not_found" } });
+      return;
+    }
+    if (method === "GET") {
+      sendJson(res, 200, presentLibraryPicture(existing));
+      return;
+    }
+    if (method === "DELETE") {
+      if (countPictureInUse(existing.url) > 0) {
+        sendJson(res, 409, { error: { code: "picture_in_use" } });
+        return;
+      }
+      mockLibraryPictures = mockLibraryPictures.filter((item) => item.id !== pictureId);
+      mockUploadedPictures.delete(existing.token);
+      sendJson(res, 200, presentLibraryPicture(existing));
+      return;
+    }
   }
 
   if (path === "/api/logout" && method === "POST") {
@@ -459,12 +685,12 @@ export function mockApiMiddleware(
       const appScopes = Array.isArray(body.appScopes)
         ? body.appScopes.filter((s): s is string => typeof s === "string")
         : [];
-      const sprite =
-        typeof body.profile === "object" &&
-        body.profile !== null &&
-        typeof (body.profile as Record<string, unknown>).sprite === "string"
-          ? ((body.profile as Record<string, unknown>).sprite as string)
-          : "courier";
+      const rawPicture = typeof body.picture === "string" ? body.picture : undefined;
+      const picture = rawPicture !== undefined ? resolveMockPicture(rawPicture) : undefined;
+      if (picture === null) {
+        sendJson(res, 404, { error: { code: "picture_not_found" } });
+        return;
+      }
       const sandboxId =
         typeof body.sandboxId === "string" && body.sandboxId !== "" ? body.sandboxId : undefined;
       const created: MockAgent = {
@@ -476,7 +702,7 @@ export function mockApiMiddleware(
         createdAt: now,
         labels: [],
         ...(sandboxId !== undefined ? { sandboxId } : {}),
-        profile: { sprite },
+        ...(picture !== undefined ? { picture } : {}),
       };
       mockAgents = [created, ...mockAgents];
       sendJson(res, 201, {
@@ -514,12 +740,29 @@ export function mockApiMiddleware(
         return;
       }
       void readJsonBody(req).then((body) => {
-        const name = typeof body.name === "string" ? body.name.trim() : "";
-        if (name.length === 0 || name.length > 256) {
-          sendJson(res, 400, { error: { code: "invalid_agent_name" } });
-          return;
+        let nextName = existing.name;
+        if (body.name !== undefined) {
+          const trimmed = typeof body.name === "string" ? body.name.trim() : "";
+          if (trimmed.length === 0 || trimmed.length > 256) {
+            sendJson(res, 400, { error: { code: "invalid_agent_name" } });
+            return;
+          }
+          nextName = trimmed;
         }
-        const updated: MockAgent = { ...existing, name };
+        let nextPicture = existing.picture;
+        if (body.picture === null) {
+          nextPicture = undefined;
+        } else if (typeof body.picture === "string") {
+          const resolved = resolveMockPicture(body.picture);
+          if (resolved === null) {
+            sendJson(res, 404, { error: { code: "picture_not_found" } });
+            return;
+          }
+          nextPicture = resolved;
+        }
+        const updated: MockAgent = { ...existing, name: nextName };
+        if (nextPicture !== undefined) updated.picture = nextPicture;
+        else delete updated.picture;
         mockAgents = mockAgents.map((item) => (item.id === agentId ? updated : item));
         sendJson(res, 200, updated);
       });
@@ -639,7 +882,15 @@ export function mockApiMiddleware(
             m.name.length > 0,
         );
         sendJson(res, 200, {
-          members: match?.name ? [{ id: match.id, name: match.name }] : [],
+          members: match?.name
+            ? [
+                {
+                  id: match.id,
+                  name: match.name,
+                  ...(match.picture ? { picture: match.picture } : {}),
+                },
+              ]
+            : [],
         });
         return;
       }
@@ -659,7 +910,11 @@ export function mockApiMiddleware(
         )
         .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""))
         .slice(0, 10)
-        .map((m) => ({ id: m.id, name: m.name ?? "" }));
+        .map((m) => ({
+          id: m.id,
+          name: m.name ?? "",
+          ...(m.picture ? { picture: m.picture } : {}),
+        }));
       sendJson(res, 200, { members: matches });
     });
     return;

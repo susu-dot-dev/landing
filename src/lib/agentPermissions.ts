@@ -1,10 +1,6 @@
 import type { SootVariant } from "@/components/landing/InkStage";
 import { ADMIN_KEY_SCOPES, USER_KEY_SCOPES, type UserKeyScope } from "./keys";
 
-export interface AgentProfile {
-  sprite?: SootVariant;
-}
-
 export interface AgentSpriteOption {
   id: SootVariant;
   label: string;
@@ -32,7 +28,7 @@ export function isSootVariant(value: unknown): value is SootVariant {
  * admin endpoints at request time).
  */
 export const AGENT_SCOPES: readonly UserKeyScope[] = [
-  ...USER_KEY_SCOPES,
+  ...USER_KEY_SCOPES.filter((s) => s.id !== "profile:read" && s.id !== "profile:update"),
   {
     id: "member:revoke",
     label: "Revoke members",
@@ -136,6 +132,8 @@ const SHORT_LABELS: Readonly<Record<string, string>> = {
   "invitation:revoke": "Revoke invitations",
   "user:read": "Read users",
   "user:revoke": "Revoke users",
+  "profile:read": "Read profile",
+  "profile:update": "Update profile",
   profile: "Profile info",
   email: "Email address",
 };

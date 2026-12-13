@@ -57,8 +57,10 @@ export const CONSENT_ERROR_MESSAGES: Record<ConsentErrorCode, string> = {
   invalid_consent: "We couldn't complete this sign-in. Go back to Pages and start again.",
   invalid_agent_name:
     "Enter an agent name between 1 and 256 characters without control characters.",
-  invalid_agent_profile:
-    "The selected character isn't valid. Pick another character and try again.",
+  invalid_picture:
+    "The selected picture isn't valid. Pick another illustration, initials, or photo and try again.",
+  picture_not_found:
+    "That photo is no longer in your library. Pick another photo or upload a new one.",
   invalid_scope: "One or more selected agent permissions aren't valid.",
   invalid_app_scopes: "One or more selected page permissions aren't valid.",
   unavailable: "Sign-in isn't available right now. Try again in a moment.",
@@ -79,8 +81,10 @@ export const AGENT_CONSENT_ERROR_MESSAGES: Record<ConsentErrorCode, string> = {
   invalid_consent: "We couldn't complete this authorization. Go back to the app and start again.",
   invalid_agent_name:
     "Enter an agent name between 1 and 256 characters without control characters.",
-  invalid_agent_profile:
-    "The selected character isn't valid. Pick another character and try again.",
+  invalid_picture:
+    "The selected picture isn't valid. Pick another illustration, initials, or photo and try again.",
+  picture_not_found:
+    "That photo is no longer in your library. Pick another photo or upload a new one.",
   invalid_scope: "One or more selected agent permissions aren't valid.",
   invalid_app_scopes: "One or more selected page permissions aren't valid.",
   unavailable: "Authorization isn't available right now. Try again in a moment.",

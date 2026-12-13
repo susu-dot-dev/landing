@@ -12,6 +12,7 @@ export type SessionInfo = {
   name: string | null;
   email: string | null;
   emailVerified: boolean | null;
+  picture: string | null;
 };
 
 /** GET /oauth/userinfo. Returns null when signed out or on any failure. Never throws. */
@@ -31,6 +32,7 @@ export async function fetchSession(
       name?: unknown;
       email?: unknown;
       email_verified?: unknown;
+      picture?: unknown;
     } | null;
     if (typeof body?.sub !== "string" || body.sub === "") return null;
     return {
@@ -39,6 +41,7 @@ export async function fetchSession(
       name: typeof body.name === "string" && body.name !== "" ? body.name : null,
       email: typeof body.email === "string" && body.email !== "" ? body.email : null,
       emailVerified: typeof body.email_verified === "boolean" ? body.email_verified : null,
+      picture: typeof body.picture === "string" && body.picture !== "" ? body.picture : null,
     };
   } catch {
     return null;

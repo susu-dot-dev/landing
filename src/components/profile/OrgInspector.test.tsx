@@ -271,4 +271,22 @@ test("inspects and renames organization and ignores async results after unmount"
   expect(mocks.renameOrg).toHaveBeenCalledTimes(4);
   v3.unmount();
   await act(async () => renameDef.resolve({ ok: true, data: ORG }));
+
+  const onEditProfile = rs.fn();
+  render(
+    <OrgInspector
+      mode={{ kind: "member", member: { ...MEMBER, id: "u-1", picture: "monogram:indigo:U1" } }}
+      orgName="Acme Studio"
+      currentUserId="u-1"
+      viewerCanAdminister={false}
+      palette="sumi"
+      onClose={rs.fn()}
+      onOrgUpdated={rs.fn()}
+      onMemberUpdated={rs.fn()}
+      onEditProfile={onEditProfile}
+      onUnauthenticated={rs.fn()}
+    />,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Edit profile" }));
+  expect(onEditProfile).toHaveBeenCalledTimes(1);
 });

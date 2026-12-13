@@ -11,12 +11,10 @@ import {
   useState,
 } from "react";
 import type { PaletteKey } from "@/canvas/types";
-import { type SootVariant, sootSrc, sootSrcSet } from "@/components/landing/InkStage";
 import {
   AGENT_ERROR_MESSAGES,
   AGENT_PERMISSIONS,
   AGENT_SCOPE_PRESETS,
-  AGENT_SPRITES,
   type AgentScopePreset,
   type AgentScopePresetId,
   type CreatedAgent,
@@ -31,6 +29,10 @@ import {
 import { runWithApproval } from "@/lib/approvals";
 import type { Org } from "@/lib/orgs";
 import { profileActionErrorMessage } from "@/lib/passkeyMessages";
+import { formatSpritePicture } from "@/lib/pictures";
+import { AppearanceField } from "./AppearanceField";
+import { PictureAvatar } from "./PictureAvatar";
+import { type PictureSelection, shufflePictureSelection } from "./PicturePicker";
 
 export interface CreateAgentDialogProps {
   open: boolean;
@@ -48,6 +50,7 @@ type ScopeMode = AgentScopePresetId | "custom";
 
 const IDLE: Status = { kind: "idle" };
 const PALETTES: readonly PaletteKey[] = ["sumi", "twilight", "nocturne"];
+const DEFAULT_AGENT_PICTURE = formatSpritePicture(DEFAULT_AGENT_SPRITE);
 
 export function CreateAgentDialog({
   open,
@@ -79,7 +82,12 @@ export function CreateAgentDialog({
 
   const [stagePalette, setStagePalette] = useState<PaletteKey>("sumi");
   const [name, setName] = useState("");
-  const [sprite, setSprite] = useState<SootVariant>(DEFAULT_AGENT_SPRITE);
+  const [pictureSelection, setPictureSelection] = useState<PictureSelection>({
+    kind: "descriptor",
+    value: DEFAULT_AGENT_PICTURE,
+  });
+  const [appearanceExpanded, setAppearanceExpanded] = useState(false);
+  const [appearanceSyncKey, setAppearanceSyncKey] = useState(0);
   const [sandboxId, setSandboxId] = useState(initialSandboxId);
   const [scopeMode, setScopeMode] = useState<ScopeMode>(DEFAULT_AGENT_SCOPE_PRESET);
   const [selectedPermissions, setSelectedPermissions] = useState<string[]>(() =>
@@ -127,7 +135,8 @@ export function CreateAgentDialog({
         }
       }
       setName("");
-      setSprite(DEFAULT_AGENT_SPRITE);
+      setPictureSelection({ kind: "descriptor", value: DEFAULT_AGENT_PICTURE });
+      setAppearanceExpanded(false);
       setSandboxId("");
       setScopeMode(DEFAULT_AGENT_SCOPE_PRESET);
       setSelectedPermissions(resolveStandardPermissions());
@@ -182,41 +191,44 @@ export function CreateAgentDialog({
     if (status.kind === "error") setStatus(IDLE);
   };
 
-  const runCreate = useCallback(async () => {
-    if (inFlightRef.current) return;
-    inFlightRef.current = true;
-    setStatus({ kind: "waiting" });
+  const runCreate = useCallback(
+    async (chosenPicture: string) => {
+      if (inFlightRef.current) return;
+      inFlightRef.current = true;
+      setStatus({ kind: "waiting" });
 
-    const chosenPermissions = activePreset ? [...activePreset.permissions] : selectedPermissions;
-    const { scopes, appScopes } = splitAgentPermissions(chosenPermissions);
-    const result = await runWithApproval(() =>
-      createAgent({
-        name: name.trim(),
-        scopes,
-        appScopes,
-        profile: { sprite },
-        ...(sandboxId !== "" ? { sandboxId } : {}),
-      }),
-    );
+      const chosenPermissions = activePreset ? [...activePreset.permissions] : selectedPermissions;
+      const { scopes, appScopes } = splitAgentPermissions(chosenPermissions);
+      const result = await runWithApproval(() =>
+        createAgent({
+          name: name.trim(),
+          scopes,
+          appScopes,
+          picture: chosenPicture,
+          ...(sandboxId !== "" ? { sandboxId } : {}),
+        }),
+      );
 
-    inFlightRef.current = false;
-    if (!mountedRef.current) return;
+      inFlightRef.current = false;
+      if (!mountedRef.current) return;
 
-    if (!result.ok) {
-      if (result.code === "unauthenticated") {
-        onUnauthenticatedRef.current?.();
+      if (!result.ok) {
+        if (result.code === "unauthenticated") {
+          onUnauthenticatedRef.current?.();
+        }
+        setStatus({
+          kind: "error",
+          message: profileActionErrorMessage(result.code, AGENT_ERROR_MESSAGES),
+        });
+        return;
       }
-      setStatus({
-        kind: "error",
-        message: profileActionErrorMessage(result.code, AGENT_ERROR_MESSAGES),
-      });
-      return;
-    }
 
-    setStatus(IDLE);
-    setCreated(result.data);
-    onCreatedRef.current(result.data);
-  }, [activePreset, name, sandboxId, selectedPermissions, sprite]);
+      setStatus(IDLE);
+      setCreated(result.data);
+      onCreatedRef.current(result.data);
+    },
+    [activePreset, name, sandboxId, selectedPermissions],
+  );
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -225,7 +237,12 @@ export function CreateAgentDialog({
       nameInputRef.current?.focus();
       return;
     }
-    void runCreate();
+    if (pictureSelection.kind !== "descriptor") {
+      setAppearanceExpanded(true);
+      setStatus({ kind: "error", message: AGENT_ERROR_MESSAGES.invalid_picture });
+      return;
+    }
+    void runCreate(pictureSelection.value);
   };
 
   const handleCopy = async () => {
@@ -241,7 +258,21 @@ export function CreateAgentDialog({
   const waiting = status.kind === "waiting";
   const showNameHint = submitAttempted && !isValidAgentName(name);
   const sootPalette = paletteProp ?? stagePalette;
-  const heroSoot: SootVariant = created ? (created.agent.profile.sprite ?? sprite) : sprite;
+  const heroPicture = created
+    ? created.agent.picture
+    : pictureSelection.kind === "descriptor"
+      ? pictureSelection.value
+      : null;
+  const heroPreviewSrc =
+    !created && pictureSelection.kind === "descriptor"
+      ? (pictureSelection.previewUrl ?? null)
+      : null;
+
+  const shuffleAppearance = () => {
+    setPictureSelection((current) => shufflePictureSelection(current));
+    setAppearanceSyncKey((k) => k + 1);
+    if (status.kind === "error") setStatus(IDLE);
+  };
 
   const title = created ? "Agent created" : "New agent";
   const description = created
@@ -285,14 +316,13 @@ export function CreateAgentDialog({
           </div>
 
           <div className="landing-dialog-soot" aria-hidden="true">
-            <img
-              key={heroSoot}
-              className="landing-dialog-soot-img"
-              src={sootSrc(sootPalette, heroSoot)}
-              srcSet={sootSrcSet(sootPalette, heroSoot)}
-              sizes="(max-width: 480px) 84px, 112px"
-              alt=""
-              data-variant={heroSoot}
+            <PictureAvatar
+              picture={heroPicture}
+              previewSrc={heroPreviewSrc}
+              palette={sootPalette}
+              fallbackName={created ? created.agent.name : name}
+              size="lg"
+              imgClassName="landing-dialog-soot-img"
             />
           </div>
         </div>
@@ -354,30 +384,24 @@ export function CreateAgentDialog({
                 )}
               </div>
 
-              <fieldset className="landing-field profile-scope-fieldset">
-                <legend className="landing-field-label">Avatar</legend>
-                <div className="profile-sprite-picker">
-                  {AGENT_SPRITES.map((option) => (
-                    <button
-                      key={option.id}
-                      type="button"
-                      className="profile-sprite-option"
-                      aria-pressed={sprite === option.id}
-                      disabled={waiting}
-                      onClick={() => setSprite(option.id)}
-                    >
-                      <img
-                        className="profile-sprite-thumb"
-                        src={sootSrc(sootPalette, option.id)}
-                        srcSet={sootSrcSet(sootPalette, option.id)}
-                        sizes="36px"
-                        alt=""
-                      />
-                      <span className="profile-sprite-label">{option.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
+              <AppearanceField
+                fieldsetClassName="landing-field profile-scope-fieldset"
+                selection={pictureSelection}
+                defaultPicture={DEFAULT_AGENT_PICTURE}
+                palette={sootPalette}
+                nameHint={name}
+                imgClassName="consent-agent-sprite"
+                expanded={appearanceExpanded}
+                syncKey={appearanceSyncKey}
+                disabled={waiting}
+                onToggleExpanded={() => setAppearanceExpanded((isOpen) => !isOpen)}
+                onShuffle={shuffleAppearance}
+                onSelectionChange={(next) => {
+                  setPictureSelection(next);
+                  if (status.kind === "error") setStatus(IDLE);
+                }}
+                onUnauthenticated={onUnauthenticated}
+              />
 
               {activeSandboxes.length > 0 && (
                 <div className="landing-field">

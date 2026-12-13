@@ -161,6 +161,7 @@ export function InkSheetPage({
   title,
   description,
   soot,
+  heroMedia,
   wide,
   children,
 }: {
@@ -169,6 +170,7 @@ export function InkSheetPage({
   title?: string;
   description?: string;
   soot?: SootVariant;
+  heroMedia?: ReactNode;
   wide?: boolean;
   children: ReactNode;
 }) {
@@ -190,23 +192,32 @@ export function InkSheetPage({
                     susu.dev
                   </span>
                 </div>
-                <div className="landing-dialog-hero" data-has-soot={soot ? "true" : undefined}>
+                <div
+                  className="landing-dialog-hero"
+                  data-has-soot={heroMedia !== undefined || soot ? "true" : undefined}
+                >
                   <div className="landing-dialog-heading">
                     <h1 className="landing-dialog-title">{title}</h1>
                     {description && <p className="landing-dialog-desc">{description}</p>}
                   </div>
-                  {soot && (
+                  {heroMedia !== undefined ? (
                     <div className="landing-dialog-soot" aria-hidden="true">
-                      <img
-                        key={soot}
-                        className="landing-dialog-soot-img"
-                        src={sootSrc(palette, soot)}
-                        srcSet={sootSrcSet(palette, soot)}
-                        sizes="(max-width: 480px) 84px, 112px"
-                        alt=""
-                        data-variant={soot}
-                      />
+                      {heroMedia}
                     </div>
+                  ) : (
+                    soot && (
+                      <div className="landing-dialog-soot" aria-hidden="true">
+                        <img
+                          key={soot}
+                          className="landing-dialog-soot-img"
+                          src={sootSrc(palette, soot)}
+                          srcSet={sootSrcSet(palette, soot)}
+                          sizes="(max-width: 480px) 84px, 112px"
+                          alt=""
+                          data-variant={soot}
+                        />
+                      </div>
+                    )
                   )}
                 </div>
                 <div className="landing-dialog-body">{children}</div>

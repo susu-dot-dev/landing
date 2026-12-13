@@ -30,7 +30,7 @@ export function computeHouseLayout(
   const footerClearance = isMobile ? 76 : 64;
 
   const houseW = isMobile
-    ? Math.max(296, width - 24)
+    ? Math.max(276, width - 44)
     : Math.min(860, Math.max(620, Math.round(width * 0.78)));
   const houseX = Math.round((width - houseW) / 2);
   const innerW = houseW - wallThickness * 2;

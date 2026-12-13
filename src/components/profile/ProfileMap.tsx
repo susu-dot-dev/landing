@@ -35,6 +35,7 @@ import {
 import { APP_URL } from "@/lib/app";
 import type { ApiKey, CreatedApiKey } from "@/lib/keys";
 import { type Org, type OrgMember, searchDirectory } from "@/lib/orgs";
+import type { UserProfile } from "@/lib/profile";
 import { CreateAgentDialog } from "./CreateAgentDialog";
 import { CreateKeyDialog } from "./CreateKeyDialog";
 import { KeyDetailSheet } from "./KeyDetailSheet";
@@ -46,6 +47,8 @@ import {
   memberDisplayName,
   memberShortLabel,
 } from "./orgHelpers";
+import { PictureAvatar } from "./PictureAvatar";
+import { ProfileInspector } from "./ProfileInspector";
 import { SandboxDialog, type SandboxDialogMode } from "./SandboxDialog";
 
 export type MapFactory = (canvas: HTMLCanvasElement, options: MapOptions) => MapController;
@@ -73,7 +76,7 @@ const MAP_SOOTS: readonly MapSoot[] = [
 ];
 
 type SelectedPin =
-  | { kind: "harbor" }
+  | { kind: "harbor"; editing?: boolean }
   | { kind: "key"; id: string }
   | { kind: "org" }
   | { kind: "member"; id: string }
@@ -88,6 +91,8 @@ export interface ProfileMapProps {
   userId?: string | null;
   userOrgId?: string | null;
   userName: string | null;
+  userEmail?: string | null;
+  userPicture?: string | null;
   keys: ApiKey[];
   agents?: Agent[];
   orgs?: Org[];
@@ -100,6 +105,7 @@ export interface ProfileMapProps {
   onKeyCreated: (created: CreatedApiKey) => void;
   onKeyUpdated: (updated: ApiKey) => void;
   onAgentCreated?: (created: CreatedAgent) => void;
+  onProfileUpdated?: (updated: UserProfile) => void;
   onOrgUpdated?: (updated: Org) => void;
   onSandboxCreated?: (created: Org) => void;
   onSandboxDeleted?: (deleted: Org) => void;
@@ -119,6 +125,8 @@ export function ProfileMap({
   userId = null,
   userOrgId = null,
   userName,
+  userEmail = null,
+  userPicture = null,
   keys,
   agents = [],
   orgs = [],
@@ -131,6 +139,7 @@ export function ProfileMap({
   onKeyCreated,
   onKeyUpdated,
   onAgentCreated,
+  onProfileUpdated,
   onOrgUpdated,
   onSandboxCreated,
   onSandboxDeleted,
@@ -840,7 +849,11 @@ export function ProfileMap({
                       setIsAccountMenuOpen((prev) => !prev);
                     }}
                   >
-                    <span className="profile-identity-dot" aria-hidden="true" />
+                    {userPicture ? (
+                      <PictureAvatar picture={userPicture} palette={palette} size="xs" />
+                    ) : (
+                      <span className="profile-identity-dot" aria-hidden="true" />
+                    )}
                     <span>{displayName}</span>
                     <span className="profile-account-caret" aria-hidden="true">
                       ▾
@@ -848,6 +861,17 @@ export function ProfileMap({
                   </button>
                   {isAccountMenuOpen && (
                     <div className="profile-account-menu" role="menu">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="profile-account-menu-item"
+                        onClick={() => {
+                          setIsAccountMenuOpen(false);
+                          setSelectedPin({ kind: "harbor", editing: true });
+                        }}
+                      >
+                        Edit profile
+                      </button>
                       <button
                         type="button"
                         role="menuitem"
@@ -1184,20 +1208,13 @@ export function ProfileMap({
                   onClick={() => openHouse(matchedAgents[0]?.id ?? null)}
                 >
                   <span className="profile-pin-agent-avatar" aria-hidden="true">
-                    <img
+                    <PictureAvatar
+                      picture={(matchedAgents[0] ?? activeAgents[0] ?? agents[0])?.picture}
+                      palette={palette}
+                      fallbackSprite={DEFAULT_AGENT_SPRITE}
+                      size="sm"
                       className="profile-pin-agent-sprite"
-                      src={sootSrc(
-                        palette,
-                        (matchedAgents[0] ?? activeAgents[0] ?? agents[0])?.profile.sprite ??
-                          DEFAULT_AGENT_SPRITE,
-                      )}
-                      srcSet={sootSrcSet(
-                        palette,
-                        (matchedAgents[0] ?? activeAgents[0] ?? agents[0])?.profile.sprite ??
-                          DEFAULT_AGENT_SPRITE,
-                      )}
-                      sizes="28px"
-                      alt=""
+                      imgClassName="profile-pin-agent-sprite"
                     />
                   </span>
                   <span className="profile-pin-agent-copy">
@@ -1250,16 +1267,15 @@ export function ProfileMap({
                         <span className="profile-org-soot-admin-ring" aria-hidden="true" />
                       )}
                       <span className="profile-org-soot-shadow" aria-hidden="true" />
-                      <img
+                      <PictureAvatar
+                        picture={item.member.picture}
+                        palette={palette}
+                        fallbackSprite={item.variant}
+                        size="md"
                         className="profile-org-soot-img"
-                        src={sootSrc(palette, item.variant)}
-                        srcSet={sootSrcSet(palette, item.variant)}
-                        sizes={`${spriteSize}px`}
-                        alt=""
-                        style={{
-                          width: `${spriteSize}px`,
-                          animationDelay: `${item.bobDelaySec}s`,
-                        }}
+                        imgClassName="profile-org-soot-img"
+                        style={{ width: `${spriteSize}px`, height: `${spriteSize}px` }}
+                        bobDelaySec={item.bobDelaySec}
                       />
                       <span className="profile-org-soot-ribbon">
                         {item.member.admin && item.member.status === "active" && (
@@ -1380,44 +1396,17 @@ export function ProfileMap({
             )}
 
             {selectedPin?.kind === "harbor" && (
-              <div className="profile-inspector-dock">
-                <aside className="landing-dialog-sheet profile-inspector" aria-label="Map details">
-                  <div className="landing-dialog-topbar">
-                    <span className="landing-dialog-brand" aria-hidden="true">
-                      <span className="landing-dialog-seal" />
-                      susu.dev
-                    </span>
-                    <button
-                      type="button"
-                      className="landing-dialog-close"
-                      aria-label="Close details"
-                      onClick={() => setSelectedPin(null)}
-                    >
-                      <span aria-hidden="true">×</span>
-                    </button>
-                  </div>
-                  <div className="profile-inspector-header">
-                    <p className="profile-inspector-eyebrow">Account · Susu Harbor</p>
-                    <h2 className="profile-inspector-title">{displayName}</h2>
-                  </div>
-                  <div className="landing-dialog-body profile-inspector-body">
-                    <p className="landing-dialog-desc" style={{ margin: 0 }}>
-                      Your account is signed in with a passkey. Use the Map Legend to toggle layers,
-                      or search from the top bar across API keys, organization members, agents, and
-                      sandboxes.
-                    </p>
-                    <div className="profile-inspector-actions">
-                      <button
-                        type="button"
-                        className="profile-action-btn profile-action-btn-primary"
-                        onClick={() => openHouse()}
-                      >
-                        Enter your house →
-                      </button>
-                    </div>
-                  </div>
-                </aside>
-              </div>
+              <ProfileInspector
+                name={userName}
+                email={userEmail}
+                picture={userPicture}
+                palette={palette}
+                initialEditing={selectedPin.editing}
+                onClose={() => setSelectedPin(null)}
+                onEnterHouse={() => openHouse()}
+                onProfileUpdated={(updated) => onProfileUpdated?.(updated)}
+                onUnauthenticated={onUnauthenticated}
+              />
             )}
 
             {orgInspectorMode && primaryOrg && (
@@ -1431,6 +1420,7 @@ export function ProfileMap({
                 onOrgUpdated={(updated) => onOrgUpdated?.(updated)}
                 onMemberUpdated={(updated) => onMemberUpdated?.(updated)}
                 onEnterHouse={() => openHouse()}
+                onEditProfile={() => setSelectedPin({ kind: "harbor", editing: true })}
                 onUnauthenticated={onUnauthenticated}
               />
             )}

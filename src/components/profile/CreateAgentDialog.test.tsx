@@ -4,16 +4,24 @@ import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import type { CreatedAgent } from "@/lib/agents";
 import type { Org } from "@/lib/orgs";
+import * as actualPictureLibrary from "@/lib/pictureLibrary" with { rstest: "importActual" };
 import { CreateAgentDialog } from "./CreateAgentDialog";
 
 const mocks = rs.hoisted(() => ({
   createAgent: rs.fn(),
+  listLibraryPictures: rs.fn(),
+}));
+
+rs.mock("@/lib/pictureLibrary", () => ({
+  ...actualPictureLibrary,
+  listLibraryPictures: mocks.listLibraryPictures,
 }));
 
 rs.mock("@/lib/agents", () => ({
   AGENT_ERROR_MESSAGES: {
     unauthenticated: "Your session ended.",
     agent_limit_reached: "Agent limit reached.",
+    invalid_picture: "That picture selection isn't valid.",
     unknown: "Something went wrong.",
   },
   AGENT_PERMISSIONS: [
@@ -86,6 +94,7 @@ function deferred<T>() {
 
 beforeEach(() => {
   mocks.createAgent.mockReset();
+  mocks.listLibraryPictures.mockReset().mockResolvedValue({ ok: true, data: { pictures: [] } });
 });
 
 test("validates name, picks sprite/sandbox/custom permissions, creates agent, and copies one-time key", async () => {
@@ -99,7 +108,7 @@ test("validates name, picks sprite/sandbox/custom permissions, creates agent, an
       createdAt: 1700000000,
       labels: [],
       sandboxId: "sbx-1",
-      profile: { sprite: "sari" },
+      picture: "sprite:sari",
     },
     key: {
       id: "k-1",
@@ -149,7 +158,9 @@ test("validates name, picks sprite/sandbox/custom permissions, creates agent, an
   await userEvent.clear(nameInput);
   await userEvent.type(nameInput, "Docs Helper");
 
-  // Pick Tara sprite and Staging sandbox
+  // Shuffle, expand Appearance, pick Tara sprite and Staging sandbox
+  await userEvent.click(screen.getByRole("button", { name: "Shuffle" }));
+  await userEvent.click(screen.getByRole("button", { name: "Customize" }));
   await userEvent.click(screen.getByRole("button", { name: "Tara" }));
   await userEvent.selectOptions(screen.getByLabelText("Sandbox (optional)"), "sbx-1");
 
@@ -167,7 +178,7 @@ test("validates name, picks sprite/sandbox/custom permissions, creates agent, an
     name: "Docs Helper",
     scopes: [],
     appScopes: ["pages:read"],
-    profile: { sprite: "sari" },
+    picture: "sprite:sari",
     sandboxId: "sbx-1",
   });
   expect(onCreated).toHaveBeenCalledWith(created);
@@ -289,7 +300,6 @@ test("supports environments without showModal/close and missing clipboard", asyn
       status: "active",
       createdAt: 1700000000,
       labels: [],
-      profile: {},
     },
     key: { id: "k-fb", token: "tok", scopes: ["agent:read"], expiresAt: 1800000000 },
   };
@@ -304,4 +314,48 @@ test("supports environments without showModal/close and missing clipboard", asyn
 
   HTMLDialogElement.prototype.showModal = origShowModal;
   HTMLDialogElement.prototype.close = origClose;
+});
+
+test("rejects invalid empty monogram and allows creating an agent with a monogram", async () => {
+  const created: CreatedAgent = {
+    agent: {
+      id: "ag-mono",
+      name: "Mono Bot",
+      scopes: ["agent:read"],
+      appScopes: ["pages:read"],
+      status: "active",
+      createdAt: 1700000000,
+      labels: [],
+      picture: "monogram:moss:MB",
+    },
+    key: { id: "k-m", token: "tok", scopes: ["agent:read"], expiresAt: 1800000000 },
+  };
+  mocks.createAgent.mockResolvedValueOnce({ ok: true, data: created });
+
+  render(<CreateAgentDialog open onClose={rs.fn()} onCreated={rs.fn()} />);
+  await userEvent.type(screen.getByLabelText("Agent name"), "Mono Bot");
+  await userEvent.click(screen.getByRole("button", { name: "Customize" }));
+  await userEvent.click(screen.getByRole("button", { name: "Initials" }));
+  await userEvent.clear(screen.getByLabelText(/Initials/));
+  await userEvent.click(screen.getByRole("button", { name: "Done" }));
+  await userEvent.click(screen.getByRole("button", { name: "Create agent" }));
+  expect(screen.getByRole("alert")).toHaveTextContent(/picture selection isn't valid/);
+
+  await userEvent.click(screen.getByRole("button", { name: "Shuffle" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  await userEvent.click(screen.getByRole("button", { name: "Initials" }));
+  await userEvent.clear(screen.getByLabelText(/Initials/));
+  await userEvent.click(screen.getByRole("button", { name: "Create agent" }));
+  expect(screen.getByRole("alert")).toHaveTextContent(/picture selection isn't valid/);
+  await userEvent.click(screen.getByRole("button", { name: "Initials" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Initials" }));
+  await userEvent.clear(screen.getByLabelText(/Initials/));
+  await userEvent.type(screen.getByLabelText(/Initials/), "MB");
+  await userEvent.click(screen.getByRole("button", { name: "Moss" }));
+  await userEvent.click(screen.getByRole("button", { name: "Create agent" }));
+  expect(mocks.createAgent).toHaveBeenCalledWith(
+    expect.objectContaining({ name: "Mono Bot", picture: "monogram:moss:MB" }),
+  );
 });

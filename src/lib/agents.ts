@@ -1,6 +1,10 @@
-import { type AgentProfile, isSootVariant } from "./agentPermissions";
 import { apiUrl } from "./api";
 import { extractApprovalNeededId } from "./approvals";
+import {
+  KNOWN_PICTURE_ERROR_CODES,
+  PICTURE_ERROR_MESSAGES,
+  type PictureErrorCode,
+} from "./pictures";
 
 export * from "./agentPermissions";
 
@@ -23,7 +27,7 @@ export interface Agent {
   createdAt: number;
   labels: string[];
   sandboxId?: string;
-  profile: AgentProfile;
+  picture?: string;
 }
 
 /** Case-insensitive substring match across an agent's name, scopes, and labels. */
@@ -48,6 +52,7 @@ export type AgentErrorCode =
   | "agent_revoked"
   | "invalid_agent_name"
   | "sandbox_not_found"
+  | PictureErrorCode
   | "unavailable"
   | "network"
   | "unknown";
@@ -60,6 +65,7 @@ export const AGENT_ERROR_MESSAGES: Record<AgentErrorCode, string> = {
   agent_revoked: "This agent has been deleted and can no longer be changed.",
   invalid_agent_name: "Enter a name between 1 and 256 characters without control characters.",
   sandbox_not_found: "That sandbox is no longer available.",
+  ...PICTURE_ERROR_MESSAGES,
   unavailable: "Agents aren't available right now. Please try again in a moment.",
   network: "Can't reach the server. Check your connection and try again.",
   unknown: "Something went wrong. Please try again.",
@@ -85,7 +91,7 @@ export interface CreateAgentInput {
   name: string;
   scopes?: string[];
   appScopes?: string[];
-  profile?: AgentProfile;
+  picture?: string;
   sandboxId?: string;
 }
 
@@ -110,13 +116,14 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-const KNOWN_SERVER_ERROR_CODES = new Set<AgentErrorCode>([
+const KNOWN_SERVER_ERROR_CODES = new Set<string>([
   "unauthenticated",
   "agent_not_found",
   "agent_limit_reached",
   "agent_revoked",
   "invalid_agent_name",
   "sandbox_not_found",
+  ...KNOWN_PICTURE_ERROR_CODES,
 ]);
 
 function extractErrorCode(body: unknown): string | undefined {
@@ -128,21 +135,16 @@ function extractErrorCode(body: unknown): string | undefined {
 
 function classifyAgentError(status: number, code?: string): AgentErrorCode {
   if (status === 401 || code === "unauthenticated") return "unauthenticated";
-  if (code !== undefined && KNOWN_SERVER_ERROR_CODES.has(code as AgentErrorCode)) {
+  if (code !== undefined && KNOWN_SERVER_ERROR_CODES.has(code)) {
     return code as AgentErrorCode;
   }
   if (status >= 500) return "unavailable";
   return "unknown";
 }
 
-function parseProfile(value: unknown): AgentProfile {
-  if (!isObject(value)) return {};
-  return isSootVariant(value.sprite) ? { sprite: value.sprite } : {};
-}
-
 function parseAgent(value: unknown): Agent | null {
   if (!isObject(value)) return null;
-  const { id, name, scopes, appScopes, status, revokedAt, createdAt, labels, sandboxId, profile } =
+  const { id, name, scopes, appScopes, status, revokedAt, createdAt, labels, sandboxId, picture } =
     value;
   if (
     typeof id !== "string" ||
@@ -164,8 +166,8 @@ function parseAgent(value: unknown): Agent | null {
     status,
     createdAt,
     labels: Array.isArray(labels) ? labels.filter((l): l is string => typeof l === "string") : [],
-    profile: parseProfile(profile),
   };
+  if (typeof picture === "string" && picture !== "") parsed.picture = picture;
   if (typeof revokedAt === "number") parsed.revokedAt = revokedAt;
   if (typeof sandboxId === "string" && sandboxId !== "") parsed.sandboxId = sandboxId;
   return parsed;
@@ -196,23 +198,19 @@ function toAgentFailure<T>(result: Extract<JsonResult, { kind: "error" }>): Agen
     : { ok: false, code: result.code };
 }
 
-async function requestJson(
+async function requestRaw(
   fetchFn: typeof fetch,
   path: string,
-  init: { method: string; body?: unknown },
+  init: { method: string; headers: Record<string, string>; body?: BodyInit },
 ): Promise<JsonResult> {
   let response: Response;
   try {
-    const headers: Record<string, string> = { Accept: "application/json" };
-    if (init.method !== "GET" || init.body !== undefined) {
-      headers["Content-Type"] = "application/json";
-    }
     response = await fetchFn(apiUrl(path), {
       method: init.method,
-      headers,
+      headers: init.headers,
       credentials: "include",
       cache: "no-store",
-      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      body: init.body,
     });
   } catch {
     return { kind: "error", code: "network" };
@@ -234,6 +232,22 @@ async function requestJson(
     kind: "error",
     code: classifyAgentError(response.status, extractErrorCode(body)),
   };
+}
+
+async function requestJson(
+  fetchFn: typeof fetch,
+  path: string,
+  init: { method: string; body?: unknown },
+): Promise<JsonResult> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (init.method !== "GET" || init.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
+  return requestRaw(fetchFn, path, {
+    method: init.method,
+    headers,
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+  });
 }
 
 export interface AgentListPage {
@@ -298,7 +312,7 @@ export async function createAgent(
   const payload: Record<string, unknown> = { name: input.name.trim() };
   if (input.scopes !== undefined) payload.scopes = input.scopes;
   if (input.appScopes !== undefined) payload.appScopes = input.appScopes;
-  if (input.profile !== undefined) payload.profile = input.profile;
+  if (input.picture !== undefined) payload.picture = input.picture;
   if (input.sandboxId !== undefined) payload.sandboxId = input.sandboxId;
 
   const result = await requestJson(fetchFn, "/api/agent", { method: "POST", body: payload });
@@ -312,21 +326,43 @@ export async function createAgent(
   return { ok: true, data: { agent, key } };
 }
 
-/** PATCH /api/agent/{id} — renames an active agent. */
-export async function renameAgent(
+/** PATCH /api/agent/{id} — updates an active agent's name and/or picture (`null` clears). */
+export async function updateAgent(
   id: string,
-  name: string,
+  patch: { name?: string; picture?: string | null },
   fetchFn: typeof fetch = (...args) => fetch(...args),
 ): Promise<AgentResult<Agent>> {
+  const body: Record<string, unknown> = {};
+  if (patch.name !== undefined) body.name = patch.name.trim();
+  if (patch.picture !== undefined) body.picture = patch.picture;
+
   const result = await requestJson(fetchFn, `/api/agent/${encodeURIComponent(id)}`, {
     method: "PATCH",
-    body: { name: name.trim() },
+    body,
   });
   if (result.kind === "error") return toAgentFailure(result);
 
   const agent = parseAgent(result.body);
   if (!agent) return { ok: false, code: "unknown" };
   return { ok: true, data: agent };
+}
+
+/** PATCH /api/agent/{id} — renames an active agent. */
+export async function renameAgent(
+  id: string,
+  name: string,
+  fetchFn: typeof fetch = (...args) => fetch(...args),
+): Promise<AgentResult<Agent>> {
+  return updateAgent(id, { name }, fetchFn);
+}
+
+/** PATCH /api/agent/{id} — updates an active agent's picture (`null` clears). */
+export async function updateAgentPicture(
+  id: string,
+  picture: string | null,
+  fetchFn: typeof fetch = (...args) => fetch(...args),
+): Promise<AgentResult<Agent>> {
+  return updateAgent(id, { picture }, fetchFn);
 }
 
 /** DELETE /api/agent/{id} — revokes an agent and its API keys. */

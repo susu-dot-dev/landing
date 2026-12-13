@@ -121,6 +121,16 @@ export const USER_KEY_SCOPES: readonly UserKeyScope[] = [
     label: "Update members",
     description: "Update organization member roles or details.",
   },
+  {
+    id: "profile:read",
+    label: "Read profile",
+    description: "Read your profile name, email, and picture.",
+  },
+  {
+    id: "profile:update",
+    label: "Update profile",
+    description: "Change your profile name and picture.",
+  },
 ];
 
 export const ADMIN_KEY_SCOPES: readonly UserKeyScope[] = [

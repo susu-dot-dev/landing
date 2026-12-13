@@ -13,7 +13,7 @@ import { AgentHouse } from "./AgentHouse";
 
 const mocks = rs.hoisted(() => ({
   createAgent: rs.fn(),
-  renameAgent: rs.fn(),
+  updateAgent: rs.fn(),
   revokeAgent: rs.fn(),
 }));
 
@@ -64,7 +64,7 @@ rs.mock("@/lib/agents", () => ({
   resolveStandardPermissions: () => ["pages:read"],
   splitAgentPermissions: (ids: readonly string[]) => ({ scopes: [], appScopes: [...ids] }),
   createAgent: mocks.createAgent,
-  renameAgent: mocks.renameAgent,
+  updateAgent: mocks.updateAgent,
   revokeAgent: mocks.revokeAgent,
 }));
 
@@ -77,7 +77,7 @@ function makeAgent(id: string, overrides: Partial<Agent> = {}): Agent {
     status: "active",
     createdAt: 1700000000,
     labels: [],
-    profile: { sprite: "courier" },
+    picture: "sprite:courier",
     ...overrides,
   };
 }
@@ -143,7 +143,7 @@ let mediaListeners: Array<(event: MediaQueryListEvent) => void> = [];
 
 beforeEach(() => {
   mocks.createAgent.mockReset();
-  mocks.renameAgent.mockReset();
+  mocks.updateAgent.mockReset();
   mocks.revokeAgent.mockReset();
   mediaListeners = [];
 
@@ -174,7 +174,12 @@ test("hides sandboxes and revoked agents by default, supports named sandbox pick
     }),
     makeAgent("ag-2", { name: "Staging Runner", sandboxId: "sbx-1" }),
     makeAgent("ag-3", { name: "QA Sweeper", sandboxId: "sbx-3" }),
-    makeAgent("ag-rev", { name: "Old Bot", status: "revoked", revokedAt: 1700005000, profile: {} }),
+    makeAgent("ag-rev", {
+      name: "Old Bot",
+      status: "revoked",
+      revokedAt: 1700005000,
+      picture: undefined,
+    }),
   ];
 
   const onBackToMap = rs.fn();
@@ -187,7 +192,7 @@ test("hides sandboxes and revoked agents by default, supports named sandbox pick
     key: { id: "k-new", token: "tok_123", scopes: [], expiresAt: 1800000000 },
   };
   mocks.createAgent.mockResolvedValueOnce({ ok: true, data: created });
-  mocks.renameAgent.mockResolvedValueOnce({ ok: true, data: { ...agents[0], name: "Claude Pro" } });
+  mocks.updateAgent.mockResolvedValueOnce({ ok: true, data: { ...agents[0], name: "Claude Pro" } });
 
   let fakeHouse!: ReturnType<typeof makeFakeHouse>;
   const createHouse = rs.fn((_canvas: HTMLCanvasElement, opts: HouseOptions) => {
@@ -198,6 +203,7 @@ test("hides sandboxes and revoked agents by default, supports named sandbox pick
   const { container, unmount } = render(
     <AgentHouse
       userName="Ada"
+      userPicture="monogram:vermilion:AD"
       agents={agents}
       sandboxes={sandboxes}
       palette="sumi"
@@ -278,10 +284,14 @@ test("hides sandboxes and revoked agents by default, supports named sandbox pick
   await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
   expect(search).toHaveValue("");
 
-  // Click personal agent -> rename -> close
+  // Click personal agent -> edit name -> close
   await userEvent.click(screen.getByRole("button", { name: /Claude Code/ }));
-  await userEvent.click(screen.getByRole("button", { name: "Rename" }));
-  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  const inspector = screen.getByRole("complementary", { name: "Claude Code" });
+  await userEvent.click(within(inspector).getByRole("button", { name: "Edit" }));
+  const editName = within(inspector).getByLabelText("Agent name");
+  await userEvent.clear(editName);
+  await userEvent.type(editName, "Claude Pro");
+  await userEvent.click(within(inspector).getByRole("button", { name: "Save" }));
   expect(onAgentUpdated).toHaveBeenCalledTimes(1);
   await userEvent.click(screen.getByRole("button", { name: "Close agent details" }));
 

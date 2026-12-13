@@ -1,5 +1,4 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
-import { sootSrc, sootSrcSet } from "@/components/landing/InkStage";
 import type { PaletteKey } from "@/components/landing/types";
 import { runWithApproval } from "@/lib/approvals";
 import {
@@ -13,7 +12,8 @@ import {
   setMemberAdmin,
 } from "@/lib/orgs";
 import { profileActionErrorMessage } from "@/lib/passkeyMessages";
-import { formatUnixDate, memberDisplayName, sootVariantForMember } from "./orgHelpers";
+import { formatUnixDate, memberDisplayName } from "./orgHelpers";
+import { PictureAvatar } from "./PictureAvatar";
 
 export type OrgInspectorMode =
   | { kind: "member"; member: OrgMember }
@@ -29,6 +29,7 @@ export interface OrgInspectorProps {
   onOrgUpdated: (updated: Org) => void;
   onMemberUpdated: (updated: OrgMember) => void;
   onEnterHouse?: () => void;
+  onEditProfile?: () => void;
   onUnauthenticated: () => void;
 }
 
@@ -44,6 +45,7 @@ export function OrgInspector({
   onOrgUpdated,
   onMemberUpdated,
   onEnterHouse,
+  onEditProfile,
   onUnauthenticated,
 }: OrgInspectorProps) {
   const modeKey = mode.kind === "member" ? `member:${mode.member.id}` : `org:${mode.org.id}`;
@@ -151,7 +153,6 @@ export function OrgInspector({
   if (mode.kind === "member") {
     const { member } = mode;
     const displayName = memberDisplayName(member);
-    const variant = sootVariantForMember(member.id);
     const isCurrentUser = member.id === currentUserId;
 
     return (
@@ -188,12 +189,12 @@ export function OrgInspector({
               </div>
             </div>
             <div className="landing-dialog-soot" aria-hidden="true">
-              <img
-                className="landing-dialog-soot-img"
-                src={sootSrc(palette, variant)}
-                srcSet={sootSrcSet(palette, variant)}
-                sizes="96px"
-                alt=""
+              <PictureAvatar
+                picture={member.picture}
+                palette={palette}
+                fallbackName={member.name}
+                size="lg"
+                imgClassName="landing-dialog-soot-img"
               />
             </div>
           </div>
@@ -227,15 +228,22 @@ export function OrgInspector({
               </p>
             )}
 
-            {isCurrentUser && onEnterHouse && memberAction === "view" && (
+            {isCurrentUser && (onEditProfile || onEnterHouse) && memberAction === "view" && (
               <div className="profile-inspector-actions">
-                <button
-                  type="button"
-                  className="profile-action-btn profile-action-btn-primary"
-                  onClick={onEnterHouse}
-                >
-                  Enter your house →
-                </button>
+                {onEditProfile && (
+                  <button type="button" className="profile-action-btn" onClick={onEditProfile}>
+                    Edit profile
+                  </button>
+                )}
+                {onEnterHouse && (
+                  <button
+                    type="button"
+                    className="profile-action-btn profile-action-btn-primary"
+                    onClick={onEnterHouse}
+                  >
+                    Enter your house →
+                  </button>
+                )}
               </div>
             )}
 

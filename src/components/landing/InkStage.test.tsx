@@ -137,13 +137,20 @@ test("InkSheetPage renders a title without a soot when soot is omitted", () => {
   expect(container.querySelector(".ink-sheet")).not.toHaveAttribute("data-wide");
 });
 
-test("InkSheetPage sets data-wide when wide is true", () => {
+test("InkSheetPage sets data-wide when wide is true and renders custom heroMedia", () => {
   mockMotion();
   const { create } = stub();
   const { container } = render(
-    <InkSheetPage createCityscape={create} initialPalette="sumi" wide>
+    <InkSheetPage
+      createCityscape={create}
+      initialPalette="sumi"
+      title="With media"
+      heroMedia={<span data-testid="custom-hero">AK</span>}
+      wide
+    >
       <p>body</p>
     </InkSheetPage>,
   );
   expect(container.querySelector(".ink-sheet")).toHaveAttribute("data-wide", "true");
+  expect(screen.getByTestId("custom-hero")).toBeInTheDocument();
 });
