@@ -38,9 +38,9 @@ export type ProfileErrorCode =
 export const PROFILE_ERROR_MESSAGES: Record<ProfileErrorCode, string> = {
   unauthenticated: "Your session ended. Sign in again to update your profile.",
   profile_not_found: "Your profile could not be found.",
-  account_revoked: "This account has been revoked and can no longer be changed.",
+  account_revoked: "This account has been deleted and can no longer be changed.",
   profile_nothing_to_change: "Enter a new name or picture before saving.",
-  invalid_name: "Enter a display name between 1 and 128 bytes without control characters.",
+  invalid_name: "Please enter a shorter, plain display name without invisible characters.",
   ...PICTURE_ERROR_MESSAGES,
   unavailable: "Profile settings aren't available right now. Please try again in a moment.",
   network: "Can't reach the server. Check your connection and try again.",

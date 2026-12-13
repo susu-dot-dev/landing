@@ -11,20 +11,22 @@ export type CliReportState = "idle" | "reporting" | "reported" | "failed";
 export function outcomeCopy(kind: "approved" | "rejected", cliReport: CliReportState): string {
   if (cliReport === "reporting") {
     return kind === "approved"
-      ? "Approved on the server. Notifying the susu CLI…"
-      : "Pending approval deleted. Notifying the susu CLI…";
+      ? "Approved. Notifying the susu CLI…"
+      : "Request rejected. Notifying the susu CLI…";
   }
   if (cliReport === "reported") {
     return kind === "approved"
       ? "The susu CLI has finished and will continue automatically. You can close this tab."
-      : "Pending approval deleted and the susu CLI has finished. You can close this tab.";
+      : "Request rejected and the susu CLI has finished. You can close this tab.";
   }
   if (cliReport === "failed") {
     return kind === "approved"
-      ? "Approved on the server, but couldn't reach the susu CLI. Return to your terminal to check its status."
-      : "Pending approval deleted, but couldn't reach the susu CLI. Return to your terminal to check its status.";
+      ? "Approved, but couldn't reach the susu CLI. Return to your terminal to check its status."
+      : "Request rejected, but couldn't reach the susu CLI. Return to your terminal to check its status.";
   }
-  return kind === "approved" ? "Ready for the requester to retry." : "Pending approval deleted.";
+  return kind === "approved"
+    ? "Approved. Ready for the requester to continue."
+    : "Request rejected.";
 }
 
 export function CliKeyStatusBanner({
@@ -43,7 +45,7 @@ export function CliKeyStatusBanner({
       <div role="status" className="approval-cli-banner" data-tone="checking">
         <span className="landing-dialog-status-row">
           <span className="landing-dialog-pulse" aria-hidden="true" />
-          Checking for the sealing key with the local susu CLI…
+          Checking connection to the local susu CLI…
         </span>
         <p className="approval-cli-hint">
           Your browser may ask for permission to connect to your local network (127.0.0.1).
@@ -55,7 +57,7 @@ export function CliKeyStatusBanner({
   if (keyCheck === "holds") {
     return (
       <div role="status" className="approval-cli-banner" data-tone="verified">
-        <p className="approval-cli-copy">Sealing key verified on this machine.</p>
+        <p className="approval-cli-copy">Connected to the susu CLI on this machine.</p>
       </div>
     );
   }
@@ -75,9 +77,9 @@ export function CliKeyStatusBanner({
     return (
       <div role="alert" className="approval-cli-banner" data-tone="blocked">
         <p className="approval-cli-copy">
-          The sealing key isn&apos;t on this machine. Run{" "}
+          This request was started on a different machine. Run{" "}
           <code className="approval-cli-cmd">susu approve {approvalId}</code> on the machine that
-          started this request.
+          started it.
         </p>
       </div>
     );

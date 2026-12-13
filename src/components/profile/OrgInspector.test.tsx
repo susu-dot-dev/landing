@@ -97,14 +97,14 @@ test("inspects member, promotes/demotes, revokes, handles errors, and closes on 
   await userEvent.click(screen.getByRole("button", { name: "Make admin" }));
   expect(onMemberUpdated).toHaveBeenCalledTimes(1);
 
-  await userEvent.click(screen.getByRole("button", { name: "Revoke member" }));
+  await userEvent.click(screen.getByRole("button", { name: "Delete member" }));
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  await userEvent.click(screen.getByRole("button", { name: "Revoke member" }));
-  await userEvent.click(screen.getByRole("button", { name: "Revoke member" }));
+  await userEvent.click(screen.getByRole("button", { name: "Delete member" }));
+  await userEvent.click(screen.getByRole("button", { name: "Delete member" }));
   expect(onUnauthenticated).toHaveBeenCalledTimes(2);
-  await userEvent.click(screen.getByRole("button", { name: "Revoke member" }));
+  await userEvent.click(screen.getByRole("button", { name: "Delete member" }));
   expect(screen.getByRole("alert")).toHaveTextContent("Cannot revoke self.");
-  await userEvent.click(screen.getByRole("button", { name: "Revoke member" }));
+  await userEvent.click(screen.getByRole("button", { name: "Delete member" }));
   expect(onMemberUpdated).toHaveBeenCalledTimes(2);
 
   // Switch to admin current user (Remove admin, no revoke button)
@@ -122,7 +122,7 @@ test("inspects member, promotes/demotes, revokes, handles errors, and closes on 
     />,
   );
   expect(screen.getByText("Your account")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Revoke member" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Delete member" })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Remove admin" }));
   expect(screen.getByText(/Remove administrator access/)).toBeInTheDocument();
 
@@ -143,7 +143,7 @@ test("inspects member, promotes/demotes, revokes, handles errors, and closes on 
       onUnauthenticated={onUnauthenticated}
     />,
   );
-  expect(screen.getAllByText("Revoked")).toHaveLength(3);
+  expect(screen.getAllByText("Deleted")).toHaveLength(3);
 
   fireEvent.keyDown(window, { key: "Enter" });
   fireEvent.keyDown(window, { key: "Escape" });
@@ -178,7 +178,7 @@ test("inspects and renames organization and ignores async results after unmount"
   const input = screen.getByLabelText("Organization name");
   await userEvent.clear(input);
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
-  expect(screen.getByText(/Enter a name/)).toBeInTheDocument();
+  expect(screen.getByText(/shorter, plain organization name/)).toBeInTheDocument();
 
   await userEvent.type(input, "Acme Labs");
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -243,9 +243,9 @@ test("inspects and renames organization and ignores async results after unmount"
       onUnauthenticated={rs.fn()}
     />,
   );
-  await userEvent.click(screen.getByRole("button", { name: "Revoke member" }));
-  fireEvent.click(screen.getByRole("button", { name: "Revoke member" }));
-  fireEvent.click(screen.getByRole("button", { name: "Revoke member" }));
+  await userEvent.click(screen.getByRole("button", { name: "Delete member" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete member" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete member" }));
   expect(mocks.revokeMember).toHaveBeenCalledTimes(1);
   v2.unmount();
   await act(async () => revokeDef.resolve({ ok: true, data: MEMBER }));

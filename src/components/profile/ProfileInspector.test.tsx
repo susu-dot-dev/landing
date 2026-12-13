@@ -7,17 +7,21 @@ import { ProfileInspector } from "./ProfileInspector";
 const mocks = rs.hoisted(() => ({
   updateProfile: rs.fn(),
   listLibraryPictures: rs.fn(),
+  uploadLibraryPicture: rs.fn(),
+  deleteLibraryPicture: rs.fn(),
 }));
 
 rs.mock("@/lib/pictureLibrary", () => ({
   ...actualPictureLibrary,
   listLibraryPictures: mocks.listLibraryPictures,
+  uploadLibraryPicture: mocks.uploadLibraryPicture,
+  deleteLibraryPicture: mocks.deleteLibraryPicture,
 }));
 
 rs.mock("@/lib/profile", () => ({
   PROFILE_ERROR_MESSAGES: {
     unauthenticated: "Your session ended. Sign in again to update your profile.",
-    invalid_name: "Enter a display name between 1 and 128 bytes without control characters.",
+    invalid_name: "Please enter a shorter, plain display name without invisible characters.",
     invalid_picture: "That picture selection isn't valid.",
     unknown: "Something went wrong.",
   },
@@ -79,7 +83,7 @@ test("displays profile details, enters edit mode, saves name and descriptor, and
   expect(screen.getByText("Ada Lovelace")).toBeInTheDocument();
   expect(screen.getByText("ada@example.com")).toBeInTheDocument();
 
-  await user.click(screen.getByRole("button", { name: "Enter your house →" }));
+  await user.click(screen.getByRole("button", { name: "Manage agents →" }));
   expect(onEnterHouse).toHaveBeenCalledTimes(1);
 
   await user.click(screen.getByRole("button", { name: "Edit profile" }));
@@ -90,7 +94,7 @@ test("displays profile details, enters edit mode, saves name and descriptor, and
 
   await user.type(nameInput, "x".repeat(130));
   await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(screen.getByText(/128 bytes or fewer/)).toBeInTheDocument();
+  expect(screen.getByText(/shorter, plain display name/)).toBeInTheDocument();
 
   await user.clear(nameInput);
   await user.type(nameInput, "Ada Byron");
@@ -144,7 +148,7 @@ test("uploads staged file, removes picture, and handles auth/error states", asyn
   // Change name too -> patch fails with invalid_name.
   await user.type(screen.getByLabelText("Display name"), " Jr");
   await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(/1 and 128 bytes/);
+  expect(await screen.findByRole("alert")).toHaveTextContent(/shorter, plain display name/);
 
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(screen.getByRole("button", { name: "Edit profile" })).toBeInTheDocument();
@@ -273,7 +277,9 @@ test("handles no-op save, invalid selection, in-flight guards, unmount, and init
   const form = screen.getByRole("button", { name: "Save" }).closest("form") as HTMLFormElement;
   fireEvent.submit(form);
   fireEvent.submit(form);
-  expect(mocks.updateProfile).toHaveBeenLastCalledWith({ picture: "picture:pic_p1" });
+  await waitFor(() =>
+    expect(mocks.updateProfile).toHaveBeenLastCalledWith({ picture: "picture:pic_p1" }),
+  );
   unmount();
   resolveSave({ ok: true, data: { id: "u_1", orgId: "org_1", role: "member", name: "Ada" } });
 });
@@ -323,4 +329,89 @@ test("handles updateProfile auth failure and null initial name", async () => {
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(mocks.updateProfile).toHaveBeenLastCalledWith({ name: "Ada" });
   v4.unmount();
+});
+
+test("handles staged photo upload failure and staged delete-only save", async () => {
+  const user = userEvent.setup();
+  const onUnauthenticated = rs.fn();
+  mocks.uploadLibraryPicture
+    .mockResolvedValueOnce({ ok: false, code: "unauthenticated" })
+    .mockResolvedValueOnce({ ok: false, code: "picture_limit_reached" });
+  mocks.deleteLibraryPicture.mockResolvedValueOnce({
+    ok: true,
+    data: {
+      id: "pic_p1",
+      url: "/picture/tok_p1/256",
+      descriptor: "picture:pic_p1",
+      inUse: 0,
+      createdAt: 1700000000,
+    },
+  });
+
+  const v1 = render(
+    <ProfileInspector
+      name="Ada"
+      email="ada@example.com"
+      picture="sprite:coat"
+      palette="sumi"
+      initialEditing
+      onClose={rs.fn()}
+      onEnterHouse={rs.fn()}
+      onProfileUpdated={rs.fn()}
+      onUnauthenticated={onUnauthenticated}
+    />,
+  );
+  const fileInput = v1.container.querySelector('input[type="file"]') as HTMLInputElement;
+  fireEvent.change(fileInput, {
+    target: { files: [new File(["png"], "a.png", { type: "image/png" })] },
+  });
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/session ended/i);
+  expect(onUnauthenticated).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/50-photo limit/);
+  v1.unmount();
+
+  // Delete an unused photo without changing name or profile picture
+  const v2 = render(
+    <ProfileInspector
+      name="Ada"
+      email="ada@example.com"
+      picture="sprite:coat"
+      palette="sumi"
+      initialEditing
+      onClose={rs.fn()}
+      onEnterHouse={rs.fn()}
+      onProfileUpdated={rs.fn()}
+      onUnauthenticated={rs.fn()}
+    />,
+  );
+  await user.click(await screen.findByRole("button", { name: "Delete photo" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(mocks.deleteLibraryPicture).toHaveBeenCalledWith("pic_p1"));
+  expect(mocks.updateProfile).not.toHaveBeenCalled();
+  v2.unmount();
+
+  // Unmount while staged upload is pending
+  let resolveUpload!: (v: unknown) => void;
+  mocks.uploadLibraryPicture.mockImplementationOnce(() => new Promise((r) => (resolveUpload = r)));
+  const v3 = render(
+    <ProfileInspector
+      name="Ada"
+      email="ada@example.com"
+      picture="sprite:coat"
+      palette="sumi"
+      initialEditing
+      onClose={rs.fn()}
+      onEnterHouse={rs.fn()}
+      onProfileUpdated={rs.fn()}
+      onUnauthenticated={rs.fn()}
+    />,
+  );
+  fireEvent.change(v3.container.querySelector('input[type="file"]') as HTMLInputElement, {
+    target: { files: [new File(["png"], "a.png", { type: "image/png" })] },
+  });
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  v3.unmount();
+  resolveUpload({ ok: false, code: "unavailable" });
 });

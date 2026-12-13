@@ -9,11 +9,15 @@ const mocks = rs.hoisted(() => ({
   updateAgent: rs.fn(),
   revokeAgent: rs.fn(),
   listLibraryPictures: rs.fn(),
+  uploadLibraryPicture: rs.fn(),
+  deleteLibraryPicture: rs.fn(),
 }));
 
 rs.mock("@/lib/pictureLibrary", () => ({
   ...actualPictureLibrary,
   listLibraryPictures: mocks.listLibraryPictures,
+  uploadLibraryPicture: mocks.uploadLibraryPicture,
+  deleteLibraryPicture: mocks.deleteLibraryPicture,
 }));
 
 rs.mock("@/lib/agents", () => ({
@@ -107,7 +111,7 @@ test("displays agent details, toggles permissions, handles edit validation/succe
   await userEvent.type(input, "x".repeat(260));
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(
-    screen.getByText("Agent names must be 256 characters or fewer without control characters."),
+    screen.getByText("Please enter a shorter, plain agent name without invisible characters."),
   ).toBeInTheDocument();
 
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -341,4 +345,116 @@ test("edits, selects library photo, and removes agent picture with error and no-
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(mocks.updateAgent).toHaveBeenCalledWith("ag-nopic", { picture: "sprite:courier" });
   v2.unmount();
+});
+
+test("handles staged photo upload failure and staged delete-only save on agent", async () => {
+  const user = userEvent.setup();
+  const onUnauthenticated = rs.fn();
+  mocks.listLibraryPictures.mockResolvedValue({
+    ok: true,
+    data: {
+      pictures: [
+        {
+          id: "pic_a1",
+          url: "/picture/tok_a1/256",
+          descriptor: "picture:pic_a1",
+          inUse: 0,
+          createdAt: 1700000000,
+        },
+      ],
+    },
+  });
+  mocks.uploadLibraryPicture
+    .mockResolvedValueOnce({ ok: false, code: "unauthenticated" })
+    .mockResolvedValueOnce({ ok: false, code: "picture_limit_reached" });
+  mocks.deleteLibraryPicture.mockResolvedValueOnce({
+    ok: true,
+    data: {
+      id: "pic_a1",
+      url: "/picture/tok_a1/256",
+      descriptor: "picture:pic_a1",
+      inUse: 0,
+      createdAt: 1700000000,
+    },
+  });
+
+  const v1 = render(
+    <AgentInspector
+      agent={makeAgent()}
+      palette="sumi"
+      onClose={rs.fn()}
+      onAgentUpdated={rs.fn()}
+      onUnauthenticated={onUnauthenticated}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: "Edit" }));
+  const fileInput = v1.container.querySelector('input[type="file"]') as HTMLInputElement;
+  fireEvent.change(fileInput, {
+    target: { files: [new File(["png"], "a.png", { type: "image/png" })] },
+  });
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/session ended/i);
+  expect(onUnauthenticated).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/50-photo limit/);
+  v1.unmount();
+
+  const v2 = render(
+    <AgentInspector
+      agent={makeAgent()}
+      palette="sumi"
+      onClose={rs.fn()}
+      onAgentUpdated={rs.fn()}
+      onUnauthenticated={rs.fn()}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: "Edit" }));
+  await user.click(await screen.findByRole("button", { name: "Delete photo" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await expect(mocks.deleteLibraryPicture).toHaveBeenCalledWith("pic_a1");
+  expect(mocks.updateAgent).not.toHaveBeenCalled();
+  v2.unmount();
+
+  // Unmount while staged upload is pending + double-submit guard
+  let resolveUpload!: (v: unknown) => void;
+  mocks.uploadLibraryPicture.mockImplementationOnce(() => new Promise((r) => (resolveUpload = r)));
+  const v3 = render(
+    <AgentInspector
+      agent={makeAgent()}
+      palette="sumi"
+      onClose={rs.fn()}
+      onAgentUpdated={rs.fn()}
+      onUnauthenticated={rs.fn()}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.change(v3.container.querySelector('input[type="file"]') as HTMLInputElement, {
+    target: { files: [new File(["png"], "a.png", { type: "image/png" })] },
+  });
+  const form = screen.getByRole("button", { name: "Save" }).closest("form") as HTMLFormElement;
+  fireEvent.submit(form);
+  fireEvent.submit(form);
+  expect(mocks.uploadLibraryPicture).toHaveBeenCalledTimes(3);
+  v3.unmount();
+  resolveUpload({ ok: false, code: "unavailable" });
+
+  // Double-click guard on Delete agent
+  let resolveDelete!: (v: unknown) => void;
+  mocks.revokeAgent.mockImplementationOnce(() => new Promise((r) => (resolveDelete = r)));
+  const v4 = render(
+    <AgentInspector
+      agent={makeAgent()}
+      palette="sumi"
+      onClose={rs.fn()}
+      onAgentUpdated={rs.fn()}
+      onUnauthenticated={rs.fn()}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: "Delete agent" }));
+  const confirmDelete = screen.getByRole("button", { name: "Delete agent" });
+  fireEvent.click(confirmDelete);
+  fireEvent.click(confirmDelete);
+  expect(mocks.revokeAgent).toHaveBeenCalledTimes(1);
+  v4.unmount();
+  resolveDelete({ ok: false, code: "unknown" });
 });

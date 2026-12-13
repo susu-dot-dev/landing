@@ -235,9 +235,9 @@ test("LandingStage supports keyboard navigation, lettering replay, and dialog pa
   expect(lettering.setText).toHaveBeenCalledTimes(2);
   expect(lettering.setText.mock.calls[1]?.[0]).not.toBe(lettering.setText.mock.calls[0]?.[0]);
 
-  // Tab to Log in button and activate with Space
+  // Tab to Sign in button and activate with Space
   await user.tab();
-  const loginButton = screen.getByRole("button", { name: "Log in" });
+  const loginButton = screen.getByRole("button", { name: "Sign in" });
   expect(document.activeElement).toBe(loginButton);
   await user.keyboard(" ");
 

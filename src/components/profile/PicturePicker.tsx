@@ -8,6 +8,7 @@ import {
   listLibraryPictures,
   MAX_LIBRARY_PICTURES,
   PICTURE_LIBRARY_ERROR_MESSAGES,
+  type PictureLibraryErrorCode,
   uploadLibraryPicture,
 } from "@/lib/pictureLibrary";
 import {
@@ -23,12 +24,52 @@ import {
   PICTURE_ERROR_MESSAGES,
   parsePicture,
   suggestMonogramText,
+  type UploadableImageType,
   validatePictureFile,
 } from "@/lib/pictures";
 
 export type PictureSelection =
-  | { kind: "descriptor"; value: string; previewUrl?: string }
-  | { kind: "none" };
+  | {
+      kind: "descriptor";
+      value: string;
+      previewUrl?: string;
+      pendingDeletes?: readonly string[];
+    }
+  | {
+      kind: "pending_upload";
+      file: File;
+      contentType: UploadableImageType;
+      previewUrl: string;
+      pendingDeletes?: readonly string[];
+    }
+  | { kind: "none"; pendingDeletes?: readonly string[] };
+
+export interface PendingUploadItem {
+  file: File;
+  contentType: UploadableImageType;
+  previewUrl: string;
+}
+
+/** Commits any staged photo upload and deletions when the parent form is saved. */
+export async function resolvePictureSelection(
+  selection: PictureSelection,
+): Promise<{ ok: true; descriptor: string | null } | { ok: false; code: PictureLibraryErrorCode }> {
+  if (selection.pendingDeletes) {
+    for (const id of selection.pendingDeletes) {
+      const del = await deleteLibraryPicture(id);
+      if (!del.ok) return { ok: false, code: del.code };
+    }
+  }
+  if (selection.kind === "pending_upload") {
+    const uploaded = await uploadLibraryPicture(selection.file, selection.contentType);
+    if (!uploaded.ok) return { ok: false, code: uploaded.code };
+    return { ok: true, descriptor: uploaded.data.descriptor };
+  }
+  if (selection.kind === "descriptor") {
+    return { ok: true, descriptor: selection.value };
+  }
+  return { ok: true, descriptor: null };
+}
 
 export type PictureActiveKind = "sprite" | "monogram" | "photo";
 
@@ -74,11 +115,15 @@ export function describePictureSelection(selection: PictureSelection): {
     }
     return { title: "Uploaded photo", subtitle: "Your photos" };
   }
+  if (selection.kind === "pending_upload") {
+    return { title: "Uploaded photo", subtitle: "Your photos" };
+  }
   return { title: "No picture", subtitle: "Default initials" };
 }
 
 /** Picks another random preset (or another color swatch when currently on initials). */
 export function shufflePictureSelection(selection: PictureSelection): PictureSelection {
+  const deletes = selection.pendingDeletes ? { pendingDeletes: selection.pendingDeletes } : {};
   const parsed = selection.kind === "descriptor" ? parsePicture(selection.value) : null;
   if (parsed?.kind === "monogram") {
     const pool = MONOGRAM_THEMES.filter((item) => item.id !== parsed.theme);
@@ -86,12 +131,13 @@ export function shufflePictureSelection(selection: PictureSelection): PictureSel
     return {
       kind: "descriptor",
       value: formatMonogramPicture(next.id, parsed.text) as string,
+      ...deletes,
     };
   }
   const currentSprite = parsed?.kind === "sprite" ? parsed.variant : null;
   const pool = AGENT_SPRITES.filter((item) => item.id !== currentSprite);
   const next = pool[Math.floor(Math.random() * pool.length)] as (typeof AGENT_SPRITES)[number];
-  return { kind: "descriptor", value: formatSpritePicture(next.id) };
+  return { kind: "descriptor", value: formatSpritePicture(next.id), ...deletes };
 }
 
 /**
@@ -135,14 +181,38 @@ export function PicturePicker({
   const [libraryStatus, setLibraryStatus] = useState<"loading" | "ready" | "error">("loading");
   const [loadingMore, setLoadingMore] = useState(false);
   const [selectedPhoto, setSelectedPhoto] = useState<LibraryPicture | null>(null);
-  const [uploading, setUploading] = useState(false);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [pendingUpload, setPendingUpload] = useState<PendingUploadItem | null>(null);
+  const [pendingDeleteIds, setPendingDeleteIds] = useState<string[]>([]);
   const [photoError, setPhotoError] = useState("");
+  const pendingUrlRef = useRef<string | null>(null);
+  const lastBaseSelectionRef = useRef<
+    | { kind: "descriptor"; value: string; previewUrl?: string }
+    | { kind: "pending_upload"; file: File; contentType: UploadableImageType; previewUrl: string }
+    | { kind: "none" }
+  >(
+    typeof initialPicture === "string" && initialPicture !== ""
+      ? { kind: "descriptor", value: initialPicture }
+      : { kind: "none" },
+  );
+
+  const emitSelection = (
+    base:
+      | { kind: "descriptor"; value: string; previewUrl?: string }
+      | { kind: "pending_upload"; file: File; contentType: UploadableImageType; previewUrl: string }
+      | { kind: "none" },
+    deletes: readonly string[] = pendingDeleteIds,
+  ) => {
+    lastBaseSelectionRef.current = base;
+    onSelectionChange(deletes.length > 0 ? { ...base, pendingDeletes: deletes } : base);
+  };
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      if (pendingUrlRef.current) {
+        URL.revokeObjectURL(pendingUrlRef.current);
+      }
     };
   }, []);
 
@@ -191,7 +261,7 @@ export function PicturePicker({
     setActiveKind("sprite");
     setSprite(variant);
     setPhotoError("");
-    onSelectionChange({ kind: "descriptor", value: formatSpritePicture(variant) });
+    emitSelection({ kind: "descriptor", value: formatSpritePicture(variant) });
   };
 
   const handleInitialsSelect = () => {
@@ -200,33 +270,45 @@ export function PicturePicker({
     const nextText = monogramText.trim() === "" ? suggestMonogramText(nameHint) : monogramText;
     if (nextText !== monogramText) setMonogramText(nextText);
     const formatted = formatMonogramPicture(monogramTheme, nextText) as string;
-    onSelectionChange({ kind: "descriptor", value: formatted });
+    emitSelection({ kind: "descriptor", value: formatted });
   };
 
   const handleMonogramTextChange = (raw: string) => {
     setMonogramText(raw);
     const formatted = formatMonogramPicture(monogramTheme, raw);
-    onSelectionChange(formatted ? { kind: "descriptor", value: formatted } : { kind: "none" });
+    emitSelection(formatted ? { kind: "descriptor", value: formatted } : { kind: "none" });
   };
 
   const handleMonogramThemeSelect = (theme: MonogramThemeId) => {
     setMonogramTheme(theme);
     const formatted = formatMonogramPicture(theme, monogramText);
-    onSelectionChange(formatted ? { kind: "descriptor", value: formatted } : { kind: "none" });
+    emitSelection(formatted ? { kind: "descriptor", value: formatted } : { kind: "none" });
   };
 
   const handlePhotoSelect = (item: LibraryPicture) => {
     setActiveKind("photo");
     setSelectedPhoto(item);
     setPhotoError("");
-    onSelectionChange({
+    emitSelection({
       kind: "descriptor",
       value: item.descriptor,
       previewUrl: item.url,
     });
   };
 
-  const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+  const handlePendingPhotoSelect = (item: PendingUploadItem) => {
+    setActiveKind("photo");
+    setSelectedPhoto(null);
+    setPhotoError("");
+    emitSelection({
+      kind: "pending_upload",
+      file: item.file,
+      contentType: item.contentType,
+      previewUrl: item.previewUrl,
+    });
+  };
+
+  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
@@ -235,52 +317,59 @@ export function PicturePicker({
       setPhotoError(PICTURE_ERROR_MESSAGES[validation.code]);
       return;
     }
-    setUploading(true);
-    setPhotoError("");
-    const result = await uploadLibraryPicture(file, validation.contentType);
-    if (!mountedRef.current) return;
-    setUploading(false);
-    if (!result.ok) {
-      if (result.code === "unauthenticated") onUnauthenticatedRef.current?.();
-      setPhotoError(PICTURE_LIBRARY_ERROR_MESSAGES[result.code]);
-      return;
+    if (pendingUrlRef.current) {
+      URL.revokeObjectURL(pendingUrlRef.current);
     }
-    setLibrary((prev) => [result.data, ...prev]);
-    setSelectedPhoto(result.data);
+    const previewUrl = URL.createObjectURL(file);
+    pendingUrlRef.current = previewUrl;
+    const staged: PendingUploadItem = {
+      file,
+      contentType: validation.contentType,
+      previewUrl,
+    };
+    setPendingUpload(staged);
+    setSelectedPhoto(null);
     setActiveKind("photo");
-    onSelectionChange({
-      kind: "descriptor",
-      value: result.data.descriptor,
-      previewUrl: result.data.url,
+    setPhotoError("");
+    emitSelection({
+      kind: "pending_upload",
+      file,
+      contentType: validation.contentType,
+      previewUrl,
     });
   };
 
-  const handleDeletePhoto = async (item: LibraryPicture) => {
-    setDeletingId(item.id);
-    setPhotoError("");
-    const result = await deleteLibraryPicture(item.id);
-    if (!mountedRef.current) return;
-    setDeletingId(null);
-    if (!result.ok) {
-      if (result.code === "unauthenticated") onUnauthenticatedRef.current?.();
-      setPhotoError(PICTURE_LIBRARY_ERROR_MESSAGES[result.code]);
-      return;
+  const handleDeletePendingPhoto = () => {
+    URL.revokeObjectURL(pendingUrlRef.current as string);
+    pendingUrlRef.current = null;
+    setPendingUpload(null);
+    if (activeKind === "photo" && selectedPhoto === null) {
+      setActiveKind(null);
+      emitSelection({ kind: "none" });
     }
-    setLibrary((prev) => prev.filter((entry) => entry.id !== item.id));
+  };
+
+  const handleDeletePhoto = (item: LibraryPicture) => {
+    const nextDeletes = [...pendingDeleteIds, item.id];
+    setPendingDeleteIds(nextDeletes);
+    setPhotoError("");
     if (selectedPhoto?.id === item.id) {
       setSelectedPhoto(null);
       if (activeKind === "photo") {
         setActiveKind(null);
-        onSelectionChange({ kind: "none" });
+        emitSelection({ kind: "none" }, nextDeletes);
+        return;
       }
     }
+    emitSelection(lastBaseSelectionRef.current, nextDeletes);
   };
 
   const monogramInvalid = !isValidMonogramText(monogramText);
   const activeMonogramTheme = getMonogramTheme(monogramTheme);
   const initialsBadgeText =
     monogramText.trim() !== "" ? monogramText.trim() : suggestMonogramText(nameHint);
-  const atLimit = library.length >= MAX_LIBRARY_PICTURES;
+  const visibleLibrary = library.filter((item) => !pendingDeleteIds.includes(item.id));
+  const atLimit = visibleLibrary.length + (pendingUpload ? 1 : 0) >= MAX_LIBRARY_PICTURES;
 
   return (
     <div className="picture-picker">
@@ -292,7 +381,7 @@ export function PicturePicker({
           type="file"
           accept={ALLOWED_PICTURE_MIME_TYPES.join(",")}
           className="picture-upload-input"
-          disabled={disabled || uploading}
+          disabled={disabled}
           onChange={handleFileChange}
         />
 
@@ -318,37 +407,66 @@ export function PicturePicker({
           </div>
         )}
 
-        {libraryStatus === "ready" && library.length === 0 && (
+        {libraryStatus === "ready" && visibleLibrary.length === 0 && !pendingUpload && (
           <button
             type="button"
             className="picture-upload-dropzone"
-            disabled={disabled || uploading}
+            disabled={disabled}
             onClick={() => fileInputRef.current?.click()}
           >
-            <span className="picture-upload-title">
-              {uploading ? "Uploading photo…" : "Upload photo"}
-            </span>
+            <span className="picture-upload-title">Upload photo</span>
             <span className="picture-upload-hint">
               PNG, JPEG, or WebP · up to 1 MiB · reusable across your profile and agents
             </span>
           </button>
         )}
 
-        {libraryStatus === "ready" && library.length > 0 && (
+        {libraryStatus === "ready" && (visibleLibrary.length > 0 || pendingUpload !== null) && (
           <>
             <div className="picture-library-grid">
               <button
                 type="button"
                 className="picture-library-upload-tile"
-                disabled={disabled || uploading || atLimit}
+                disabled={disabled || atLimit}
                 onClick={() => fileInputRef.current?.click()}
               >
                 <span aria-hidden="true" className="picture-library-upload-plus">
-                  {uploading ? "…" : "+"}
+                  +
                 </span>
-                <span>{uploading ? "Uploading" : "Upload"}</span>
+                <span>Upload</span>
               </button>
-              {library.map((item) => {
+              {pendingUpload && (
+                <div className="picture-library-item">
+                  <button
+                    type="button"
+                    className="picture-library-thumb-btn"
+                    aria-label={
+                      activeKind === "photo" && selectedPhoto === null
+                        ? "Selected photo"
+                        : "Select photo"
+                    }
+                    aria-pressed={activeKind === "photo" && selectedPhoto === null}
+                    disabled={disabled}
+                    onClick={() => handlePendingPhotoSelect(pendingUpload)}
+                  >
+                    <img
+                      src={pendingUpload.previewUrl}
+                      alt=""
+                      className="picture-library-thumb-img"
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    className="picture-library-delete"
+                    aria-label="Delete photo"
+                    disabled={disabled}
+                    onClick={handleDeletePendingPhoto}
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
+              {visibleLibrary.map((item) => {
                 const isSelected = activeKind === "photo" && selectedPhoto?.id === item.id;
                 return (
                   <div key={item.id} className="picture-library-item">
@@ -374,8 +492,8 @@ export function PicturePicker({
                         type="button"
                         className="picture-library-delete"
                         aria-label="Delete photo"
-                        disabled={disabled || deletingId === item.id}
-                        onClick={() => void handleDeletePhoto(item)}
+                        disabled={disabled}
+                        onClick={() => handleDeletePhoto(item)}
                       >
                         ×
                       </button>

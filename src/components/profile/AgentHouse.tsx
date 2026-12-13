@@ -297,7 +297,7 @@ export function AgentHouse({
     onCyclePalette();
   };
 
-  const houseHeading = userName ? `${userName}'s House` : "Your House";
+  const houseHeading = userName ? `${userName}'s Agents` : "Your Agents";
 
   const roomStyle = (rect: HouseRoomRect) => ({
     left: `${rect.x}px`,
@@ -321,7 +321,7 @@ export function AgentHouse({
         data-status={agent.status}
         data-selected={isSelected ? "true" : undefined}
         data-search={searchState}
-        aria-label={`${agent.name}, ${agent.status === "revoked" ? "Revoked agent" : `${permCount} permissions`}`}
+        aria-label={`${agent.name}, ${agent.status === "revoked" ? "Deleted agent" : `${permCount} permissions`}`}
         onClick={() => setSelectedAgentId(agent.id)}
       >
         <span className="house-agent-glow" aria-hidden="true" />
@@ -342,7 +342,7 @@ export function AgentHouse({
           </span>
           <span className="house-agent-sub">
             {agent.status === "revoked"
-              ? "Revoked"
+              ? "Deleted"
               : `${permCount} ${permCount === 1 ? "permission" : "permissions"}`}
           </span>
         </span>
@@ -393,7 +393,7 @@ export function AgentHouse({
                 ref={searchInputRef}
                 type="search"
                 className="profile-lantern-input"
-                aria-label="Search agents in house"
+                aria-label="Search agents"
                 placeholder="Search agents…"
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
@@ -447,12 +447,12 @@ export function AgentHouse({
             <section
               className="house-room-overlay house-room-attic"
               style={roomStyle(layout.attic)}
-              aria-label="Revoked agents"
+              aria-label="Deleted agents"
             >
               <div className="house-room-header">
                 <div className="house-room-heading">
                   <span className="house-room-eyebrow">Attic</span>
-                  <h2 className="house-room-title">Revoked agents</h2>
+                  <h2 className="house-room-title">Deleted agents</h2>
                   <span className="house-room-meta">{revokedAgents.length}</span>
                 </div>
               </div>
@@ -605,8 +605,8 @@ export function AgentHouse({
                   />
                   <span>
                     {showRevoked
-                      ? `Hide revoked (${revokedAgents.length})`
-                      : `Show revoked (${revokedAgents.length})`}
+                      ? `Hide deleted (${revokedAgents.length})`
+                      : `Show deleted (${revokedAgents.length})`}
                   </span>
                 </button>
               )}

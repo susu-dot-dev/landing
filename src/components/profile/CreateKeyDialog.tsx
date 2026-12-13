@@ -340,7 +340,7 @@ export function CreateKeyDialog({
                   <span className="landing-field-hint">
                     {name.trim() === ""
                       ? "Please enter a name for this API key."
-                      : "Key names must be 256 characters or fewer without control characters."}
+                      : "Please enter a shorter, plain key name without invisible characters."}
                   </span>
                 )}
               </div>

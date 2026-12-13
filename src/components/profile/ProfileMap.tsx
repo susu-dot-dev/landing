@@ -76,7 +76,7 @@ const MAP_SOOTS: readonly MapSoot[] = [
 ];
 
 type SelectedPin =
-  | { kind: "harbor"; editing?: boolean }
+  | { kind: "harbor"; editing?: boolean; returnTo?: "map" | "member" }
   | { kind: "key"; id: string }
   | { kind: "org" }
   | { kind: "member"; id: string }
@@ -622,7 +622,7 @@ export function ProfileMap({
   };
 
   const displayName = userName ?? "Account";
-  const houseName = userName ? `${userName}'s House` : "Your House";
+  const houseName = userName ? `${userName}'s Agents` : "Your Agents";
   const showDecorativeSoots = !isReady || !showOrgs || millingLayout.visible.length === 0;
 
   return (
@@ -867,7 +867,7 @@ export function ProfileMap({
                         className="profile-account-menu-item"
                         onClick={() => {
                           setIsAccountMenuOpen(false);
-                          setSelectedPin({ kind: "harbor", editing: true });
+                          setSelectedPin({ kind: "harbor", editing: true, returnTo: "map" });
                         }}
                       >
                         Edit profile
@@ -881,7 +881,7 @@ export function ProfileMap({
                           openHouse();
                         }}
                       >
-                        Your house (Agents)
+                        Agents
                       </button>
                       <button
                         type="button"
@@ -892,7 +892,7 @@ export function ProfileMap({
                           onLogout();
                         }}
                       >
-                        Log out
+                        Sign out
                       </button>
                     </div>
                   )}
@@ -902,7 +902,7 @@ export function ProfileMap({
 
             {isSearching && matchedAgents.length > 0 && (
               <section className="profile-search-agents" aria-label="Matching agents">
-                <span className="profile-search-agents-label">In your house</span>
+                <span className="profile-search-agents-label">Agents</span>
                 <div className="profile-search-agents-list">
                   {matchedAgents.slice(0, 5).map((agent) => {
                     const sandboxName = agent.sandboxId
@@ -923,7 +923,7 @@ export function ProfileMap({
                         />
                         <span>{agent.name}</span>
                         {agent.status === "revoked" ? (
-                          <span className="profile-search-agent-meta">Revoked</span>
+                          <span className="profile-search-agent-meta">Deleted</span>
                         ) : sandboxName ? (
                           <span className="profile-search-agent-meta">{sandboxName}</span>
                         ) : null}
@@ -1016,7 +1016,7 @@ export function ProfileMap({
                       className="profile-layer-swatch profile-swatch-inactive"
                       aria-hidden="true"
                     />
-                    <span>Show revoked</span>
+                    <span>Show deleted</span>
                   </button>
                 )}
               </div>
@@ -1039,7 +1039,7 @@ export function ProfileMap({
                     onClick={() => openHouse()}
                   >
                     <span className="profile-agent-brand-diamond" aria-hidden="true" />
-                    <span>Enter house →</span>
+                    <span>Manage agents →</span>
                   </button>
                 )}
               </div>
@@ -1116,9 +1116,6 @@ export function ProfileMap({
                 <h1 id="profile-error-heading" className="landing-dialog-title">
                   Couldn't load your profile
                 </h1>
-                <p className="landing-dialog-desc">
-                  Something got in the way while loading your account.
-                </p>
               </div>
               <div className="landing-dialog-body">
                 <div className="landing-dialog-form">
@@ -1150,7 +1147,7 @@ export function ProfileMap({
                   top: `${HARBOR_ANCHOR.y * 100}%`,
                 }}
                 data-selected={selectedPin?.kind === "harbor" ? "true" : undefined}
-                aria-label={`${displayName} profile at Susu Harbor`}
+                aria-label={`${displayName} profile`}
                 onClick={() => setSelectedPin({ kind: "harbor" })}
               />
 
@@ -1186,7 +1183,7 @@ export function ProfileMap({
                       {key.status === "active"
                         ? `${key.scopes.length} ${key.scopes.length === 1 ? "scope" : "scopes"}`
                         : key.status === "revoked"
-                          ? "Revoked"
+                          ? "Deleted"
                           : "Expired"}
                     </span>
                   </button>
@@ -1204,7 +1201,7 @@ export function ProfileMap({
                   data-search={
                     isSearching ? (matchedAgents.length > 0 ? "match" : "dimmed") : undefined
                   }
-                  aria-label={`${houseName}, ${activeAgents.length} active agents. Enter house`}
+                  aria-label={`${houseName}, ${activeAgents.length} active agents. Manage agents`}
                   onClick={() => openHouse(matchedAgents[0]?.id ?? null)}
                 >
                   <span className="profile-pin-agent-avatar" aria-hidden="true">
@@ -1228,8 +1225,8 @@ export function ProfileMap({
                     </span>
                     <span className="profile-pin-agent-meta">
                       {isSearching && matchedAgents.length > 0
-                        ? `${matchedAgents.length} matching · Enter →`
-                        : `${activeAgents.length} active ${activeAgents.length === 1 ? "agent" : "agents"} · Enter →`}
+                        ? `${matchedAgents.length} matching · Manage →`
+                        : `${activeAgents.length} active ${activeAgents.length === 1 ? "agent" : "agents"} · Manage →`}
                     </span>
                   </span>
                 </button>
@@ -1259,7 +1256,7 @@ export function ProfileMap({
                       data-status={item.member.status}
                       data-selected={isSelected ? "true" : undefined}
                       data-search={searchState}
-                      aria-label={`${fullName}, ${item.member.status === "revoked" ? "Revoked" : item.member.admin ? "Admin" : "Member"}`}
+                      aria-label={`${fullName}, ${item.member.status === "revoked" ? "Deleted" : item.member.admin ? "Admin" : "Member"}`}
                       onClick={() => selectPin({ kind: "member", id: item.member.id })}
                     >
                       <span className="profile-org-soot-beacon" aria-hidden="true" />
@@ -1367,7 +1364,7 @@ export function ProfileMap({
                       <span className="profile-empty-cta-copy">
                         <span className="profile-empty-cta-title">Show inactive keys</span>
                         <span className="profile-empty-cta-sub">
-                          All existing API keys are revoked or expired
+                          All existing API keys are deleted or expired
                         </span>
                       </span>
                     </button>
@@ -1388,7 +1385,7 @@ export function ProfileMap({
                   <span className="profile-empty-cta-copy">
                     <span className="profile-empty-cta-title">Create your first agent</span>
                     <span className="profile-empty-cta-sub">
-                      No agents in your house yet — click to create one
+                      No agents yet — click to create one
                     </span>
                   </span>
                 </button>
@@ -1403,6 +1400,13 @@ export function ProfileMap({
                 palette={palette}
                 initialEditing={selectedPin.editing}
                 onClose={() => setSelectedPin(null)}
+                onDoneEditing={
+                  selectedPin.returnTo === "map"
+                    ? () => setSelectedPin(null)
+                    : selectedPin.returnTo === "member" && userId
+                      ? () => setSelectedPin({ kind: "member", id: userId })
+                      : undefined
+                }
                 onEnterHouse={() => openHouse()}
                 onProfileUpdated={(updated) => onProfileUpdated?.(updated)}
                 onUnauthenticated={onUnauthenticated}
@@ -1420,7 +1424,9 @@ export function ProfileMap({
                 onOrgUpdated={(updated) => onOrgUpdated?.(updated)}
                 onMemberUpdated={(updated) => onMemberUpdated?.(updated)}
                 onEnterHouse={() => openHouse()}
-                onEditProfile={() => setSelectedPin({ kind: "harbor", editing: true })}
+                onEditProfile={() =>
+                  setSelectedPin({ kind: "harbor", editing: true, returnTo: "member" })
+                }
                 onUnauthenticated={onUnauthenticated}
               />
             )}

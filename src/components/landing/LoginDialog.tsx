@@ -484,7 +484,7 @@ export function LoginDialog({
   const description =
     view === "login"
       ? notice !== ""
-        ? "Your account is ready. Confirm on your device to sign in."
+        ? undefined
         : "Confirm on your device to continue."
       : showDetails
         ? invitedOrg !== null

@@ -1,20 +1,11 @@
-import {
-  type FormEvent,
-  type KeyboardEvent,
-  type MouseEvent,
-  type SyntheticEvent,
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-} from "react";
+import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { runWithApproval } from "@/lib/approvals";
 import {
   type ApiKey,
   type ApiKeyStatus,
   isValidKeyName,
   KEY_ERROR_MESSAGES,
+  keyScopeLabel,
   renameKey,
   revokeKey,
 } from "@/lib/keys";
@@ -32,7 +23,7 @@ type InspectorMode = "view" | "rename" | "revoke";
 
 const STATUS_LABELS: Record<ApiKeyStatus, string> = {
   active: "Active",
-  revoked: "Revoked",
+  revoked: "Deleted",
   expired: "Expired",
 };
 
@@ -42,7 +33,6 @@ export function KeyDetailSheet({
   onUpdated,
   onUnauthenticated,
 }: KeyDetailSheetProps) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const titleId = useId();
   const renameId = useId();
   const renameInputRef = useRef<HTMLInputElement | null>(null);
@@ -66,21 +56,21 @@ export function KeyDetailSheet({
 
   useEffect(() => {
     mountedRef.current = true;
-    const dialog = dialogRef.current as HTMLDialogElement;
-    if (typeof dialog.showModal === "function") {
-      dialog.showModal();
-    } else {
-      dialog.setAttribute("open", "");
-    }
     return () => {
       mountedRef.current = false;
-      if (typeof dialog.close === "function") {
-        dialog.close();
-      } else {
-        dialog.removeAttribute("open");
-      }
     };
   }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && document.querySelector("dialog[open]") === null) {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
 
   // Reset inline action state when switching to a different key.
   useEffect(() => {
@@ -93,24 +83,6 @@ export function KeyDetailSheet({
     setWaiting(false);
     setError("");
   }, [apiKey.id]);
-
-  const handleCancel = (event: SyntheticEvent<HTMLDialogElement>) => {
-    event.preventDefault();
-    onClose();
-  };
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLDialogElement>) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      onClose();
-    }
-  };
-
-  const handleBackdropClick = (event: MouseEvent<HTMLDialogElement>) => {
-    if (event.target === dialogRef.current) {
-      onClose();
-    }
-  };
 
   const startRename = () => {
     setMode("rename");
@@ -194,15 +166,8 @@ export function KeyDetailSheet({
   const showRenameHint = submitAttempted && !isValidKeyName(draftName);
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="landing-dialog profile-key-dialog"
-      aria-labelledby={titleId}
-      onCancel={handleCancel}
-      onKeyDown={handleKeyDown}
-      onClick={handleBackdropClick}
-    >
-      <div className="landing-dialog-sheet">
+    <div className="profile-inspector-dock profile-ui-reveal">
+      <aside className="landing-dialog-sheet profile-inspector" aria-labelledby={titleId}>
         <div className="landing-dialog-topbar">
           <span className="landing-dialog-brand" aria-hidden="true">
             <span className="landing-dialog-seal" />
@@ -218,7 +183,7 @@ export function KeyDetailSheet({
           </button>
         </div>
 
-        <div className="profile-inspector-header profile-key-dialog-header">
+        <div className="profile-inspector-header">
           <div className="profile-inspector-title-row">
             <div>
               <p className="profile-inspector-eyebrow">API Key</p>
@@ -232,7 +197,7 @@ export function KeyDetailSheet({
           </div>
         </div>
 
-        <div className="landing-dialog-body profile-key-dialog-body">
+        <div className="landing-dialog-body profile-inspector-body">
           <dl className="profile-inspector-meta">
             <div className="profile-inspector-meta-row">
               <dt>Created</dt>
@@ -244,7 +209,7 @@ export function KeyDetailSheet({
             </div>
             {apiKey.revokedAt !== undefined && (
               <div className="profile-inspector-meta-row">
-                <dt>Revoked</dt>
+                <dt>Deleted</dt>
                 <dd>{formatUnixDate(apiKey.revokedAt)}</dd>
               </div>
             )}
@@ -271,7 +236,7 @@ export function KeyDetailSheet({
                   <ul className="profile-inspector-scopes">
                     {apiKey.scopes.map((scope) => (
                       <li key={scope}>
-                        <code>{scope}</code>
+                        <code>{keyScopeLabel(scope)}</code>
                       </li>
                     ))}
                   </ul>
@@ -289,7 +254,7 @@ export function KeyDetailSheet({
             <p role="status" aria-live="polite" className="landing-dialog-status">
               <span className="landing-dialog-status-row">
                 <span className="landing-dialog-pulse" aria-hidden="true" />
-                {mode === "rename" ? "Saving key name…" : "Revoking API key…"}
+                {mode === "rename" ? "Saving key name…" : "Deleting API key…"}
               </span>
             </p>
           )}
@@ -310,7 +275,7 @@ export function KeyDetailSheet({
                 className="profile-action-btn profile-action-btn-danger"
                 onClick={startRevoke}
               >
-                Revoke key
+                Delete key
               </button>
             </div>
           )}
@@ -343,7 +308,7 @@ export function KeyDetailSheet({
                   <span className="landing-field-hint">
                     {draftName.trim() === ""
                       ? "Please enter a name for this API key."
-                      : "Key names must be 256 characters or fewer without control characters."}
+                      : "Please enter a shorter, plain key name without invisible characters."}
                   </span>
                 )}
               </div>
@@ -370,7 +335,7 @@ export function KeyDetailSheet({
           {apiKey.status === "active" && mode === "revoke" && (
             <div className="profile-inspector-revoke">
               <p className="profile-inspector-confirm">
-                Revoke this key? Any app or script using it will stop working.
+                Delete this key? Any app or script using it will stop working.
               </p>
               <div className="profile-inspector-actions">
                 <button
@@ -379,7 +344,7 @@ export function KeyDetailSheet({
                   disabled={waiting}
                   onClick={handleRevokeConfirm}
                 >
-                  Revoke key
+                  Delete key
                 </button>
                 <button
                   type="button"
@@ -393,7 +358,7 @@ export function KeyDetailSheet({
             </div>
           )}
         </div>
-      </div>
-    </dialog>
+      </aside>
+    </div>
   );
 }

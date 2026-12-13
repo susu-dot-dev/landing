@@ -53,7 +53,7 @@ export const USER_KEY_SCOPES: readonly UserKeyScope[] = [
   },
   {
     id: "key:revoke",
-    label: "Revoke API keys",
+    label: "Delete API keys",
     description: "Permanently disable active API keys.",
   },
   {
@@ -73,7 +73,7 @@ export const USER_KEY_SCOPES: readonly UserKeyScope[] = [
   },
   {
     id: "agent:revoke",
-    label: "Revoke agents",
+    label: "Delete agents",
     description: "Disable and disconnect existing agents.",
   },
   {
@@ -83,7 +83,7 @@ export const USER_KEY_SCOPES: readonly UserKeyScope[] = [
   },
   {
     id: "grant:revoke",
-    label: "Revoke grants",
+    label: "Delete grants",
     description: "Withdraw previously approved access grants.",
   },
   {
@@ -103,8 +103,8 @@ export const USER_KEY_SCOPES: readonly UserKeyScope[] = [
   },
   {
     id: "sandbox:revoke",
-    label: "Revoke sandboxes",
-    description: "Tear down or revoke existing sandboxes.",
+    label: "Delete sandboxes",
+    description: "Delete existing sandboxes.",
   },
   {
     id: "directory:read",
@@ -151,8 +151,8 @@ export const ADMIN_KEY_SCOPES: readonly UserKeyScope[] = [
   },
   {
     id: "invitation:revoke",
-    label: "Revoke invitations",
-    description: "Revoke pending invitations.",
+    label: "Delete invitations",
+    description: "Delete pending invitations.",
   },
   {
     id: "user:read",
@@ -161,8 +161,8 @@ export const ADMIN_KEY_SCOPES: readonly UserKeyScope[] = [
   },
   {
     id: "user:revoke",
-    label: "Revoke users",
-    description: "Disable or revoke user accounts.",
+    label: "Delete users",
+    description: "Disable or delete user accounts.",
   },
 ];
 
@@ -199,6 +199,20 @@ export const KEY_SCOPE_PRESETS: readonly KeyScopePreset[] = [
   },
 ];
 
+const KEY_SCOPE_LABELS: ReadonlyMap<string, string> = new Map([
+  [DEFAULT_KEY_SCOPE, "Standard user access"],
+  [DEFAULT_ADMIN_KEY_SCOPE, "Standard admin access"],
+  ...[...USER_KEY_SCOPES, ...ADMIN_KEY_SCOPES].map((scope): [string, string] => [
+    scope.id,
+    scope.label,
+  ]),
+]);
+
+/** Human-readable label for an API key scope ID. */
+export function keyScopeLabel(scopeId: string): string {
+  return KEY_SCOPE_LABELS.get(scopeId) ?? scopeId;
+}
+
 export type KeyErrorCode =
   | "unauthenticated"
   | "approval_needed"
@@ -218,10 +232,10 @@ export const KEY_ERROR_MESSAGES: Record<KeyErrorCode, string> = {
   approval_needed: "Passkey approval is required to complete this action.",
   key_not_found: "That API key could not be found.",
   key_limit_reached:
-    "You've reached the maximum number of API keys. Revoke an unused key and try again.",
+    "You've reached the maximum number of API keys. Delete an unused key and try again.",
   key_inactive: "This API key is no longer active and can't be changed.",
   key_issue_failed: "We couldn't issue that API key right now. Please try again.",
-  invalid_key_name: "Enter a key name between 1 and 256 characters without control characters.",
+  invalid_key_name: "Please enter a shorter, plain key name without invisible characters.",
   invalid_key_lifetime: "Choose an expiration between 1 and 365 days.",
   invalid_scope: "One or more selected scopes aren't valid.",
   unavailable: "API key management isn't available right now. Please try again in a moment.",

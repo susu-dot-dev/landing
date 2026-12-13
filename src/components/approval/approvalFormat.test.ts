@@ -94,7 +94,7 @@ describe("approval presentation helpers", () => {
 
   test("formatCredentialKind maps known kinds and falls back", () => {
     expect(formatCredentialKind("api_key")).toBe("API key");
-    expect(formatCredentialKind("oauth_token")).toBe("OAuth token");
+    expect(formatCredentialKind("oauth_token")).toBe("Connected app");
     expect(formatCredentialKind("session")).toBe("Browser session");
     expect(formatCredentialKind("custom_kind")).toBe("custom_kind");
   });

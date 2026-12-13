@@ -70,7 +70,7 @@ test("creates a sandbox with validation, error handling, and success", async () 
   );
 
   await userEvent.click(screen.getByRole("button", { name: "Create sandbox" }));
-  expect(screen.getByText(/Enter a sandbox name/)).toBeInTheDocument();
+  expect(screen.getByText(/shorter, plain sandbox name/)).toBeInTheDocument();
 
   const input = screen.getByLabelText("Sandbox name");
   await userEvent.type(input, "Staging");
@@ -90,6 +90,13 @@ test("creates a sandbox with validation, error handling, and success", async () 
   fireEvent.click(screen.getByRole("button", { name: "Create sandbox" }));
   await waitFor(() => expect(onCreated).toHaveBeenCalledWith(SANDBOX_ORG));
   expect(onClose).toHaveBeenCalledTimes(1);
+
+  const dialog = screen.getByRole("dialog");
+  fireEvent(dialog, new Event("cancel"));
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  fireEvent.keyDown(dialog, { key: "Enter" });
+  fireEvent.click(dialog);
+  expect(onClose).toHaveBeenCalledTimes(4);
 });
 
 test("views, renames, and deletes a sandbox and handles dialog dismissal", async () => {
@@ -123,7 +130,7 @@ test("views, renames, and deletes a sandbox and handles dialog dismissal", async
   const input = screen.getByLabelText("Sandbox name");
   await userEvent.clear(input);
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
-  expect(screen.getByText(/Enter a sandbox name/)).toBeInTheDocument();
+  expect(screen.getByText(/shorter, plain sandbox name/)).toBeInTheDocument();
 
   await userEvent.type(input, "Staging 2");
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -160,12 +167,16 @@ test("views, renames, and deletes a sandbox and handles dialog dismissal", async
   await userEvent.click(screen.getByRole("button", { name: "Delete sandbox" }));
   expect(onDeleted).toHaveBeenCalledWith({ ...SANDBOX_ORG, status: "deleted" });
 
-  const dialog = screen.getByRole("dialog");
-  fireEvent(dialog, new Event("cancel"));
-  fireEvent.keyDown(dialog, { key: "Escape" });
-  fireEvent.keyDown(dialog, { key: "Enter" });
-  fireEvent.click(dialog);
-  fireEvent.click(screen.getByRole("heading", { name: "Docs Preview" }));
+  const inspector = screen.getByRole("complementary", { name: "Docs Preview" });
+  expect(inspector).toBeInTheDocument();
+  fireEvent.keyDown(window, { key: "Escape" });
+  fireEvent.keyDown(window, { key: "Enter" });
+  const openDialog = document.createElement("dialog");
+  openDialog.setAttribute("open", "");
+  document.body.appendChild(openDialog);
+  fireEvent.keyDown(window, { key: "Escape" });
+  openDialog.remove();
+  await userEvent.click(screen.getByRole("button", { name: "Close sandbox details" }));
 });
 
 test("handles non-showModal dialog fallback, expired sandbox, and unmount during async calls", async () => {

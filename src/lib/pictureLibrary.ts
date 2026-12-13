@@ -41,7 +41,7 @@ export type PictureLibraryErrorCode =
 
 export const PICTURE_LIBRARY_ERROR_MESSAGES: Record<PictureLibraryErrorCode, string> = {
   unauthenticated: "Your session ended. Sign in again to manage your photos.",
-  account_revoked: "This account has been revoked and can no longer be changed.",
+  account_revoked: "This account has been deleted and can no longer be changed.",
   picture_in_use: "This photo is currently in use by your profile or an agent.",
   picture_limit_reached: `You've reached the ${MAX_LIBRARY_PICTURES}-photo limit. Delete an unused photo to upload another.`,
   picture_read_failed: "That photo couldn't be read. Please try again.",

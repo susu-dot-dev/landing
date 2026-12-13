@@ -256,7 +256,7 @@ export function LandingStage({
                 />
               </svg>
               <span className="btn-seal" aria-hidden="true" />
-              <span className="btn-label">Log in</span>
+              <span className="btn-label">Sign in</span>
             </button>
             <p className="auth-register-prompt">
               New here?{" "}

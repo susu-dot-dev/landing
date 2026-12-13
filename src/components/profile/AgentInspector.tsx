@@ -11,9 +11,10 @@ import {
 } from "@/lib/agents";
 import { runWithApproval } from "@/lib/approvals";
 import { profileActionErrorMessage } from "@/lib/passkeyMessages";
+import { PICTURE_LIBRARY_ERROR_MESSAGES } from "@/lib/pictureLibrary";
 import { formatUnixDate } from "./orgHelpers";
 import { PictureAvatar } from "./PictureAvatar";
-import { PicturePicker, type PictureSelection } from "./PicturePicker";
+import { PicturePicker, type PictureSelection, resolvePictureSelection } from "./PicturePicker";
 
 export interface AgentInspectorProps {
   agent: Agent;
@@ -86,7 +87,6 @@ export function AgentInspector({
     request: () => ReturnType<typeof updateAgent>,
     onSuccess: (updated: Agent) => void,
   ) => {
-    if (inFlightRef.current) return;
     inFlightRef.current = true;
     setWaiting(true);
     setError("");
@@ -115,18 +115,46 @@ export function AgentInspector({
 
     const trimmedName = draftName.trim();
     const nameChanged = trimmedName !== agent.name;
-    const nextPicture =
-      pictureSelection.kind === "descriptor" && pictureSelection.value !== (agent.picture ?? "")
-        ? pictureSelection.value
-        : null;
+    const hasPendingDeletes = (pictureSelection.pendingDeletes?.length ?? 0) > 0;
+    const pictureMaybeChanged =
+      pictureSelection.kind === "pending_upload" ||
+      (pictureSelection.kind === "descriptor" && pictureSelection.value !== (agent.picture ?? ""));
 
     if (pictureSelection.kind === "none" && (!nameChanged || agent.picture !== undefined)) {
       setError(AGENT_ERROR_MESSAGES.invalid_picture);
       return;
     }
 
-    if (!nameChanged && nextPicture === null) {
+    if (!nameChanged && !pictureMaybeChanged && !hasPendingDeletes) {
       setAction("view");
+      return;
+    }
+
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    setWaiting(true);
+    setError("");
+
+    const resolved = await resolvePictureSelection(pictureSelection);
+    if (!mountedRef.current) return;
+    if (!resolved.ok) {
+      inFlightRef.current = false;
+      setWaiting(false);
+      if (resolved.code === "unauthenticated") onUnauthenticated();
+      setError(PICTURE_LIBRARY_ERROR_MESSAGES[resolved.code]);
+      return;
+    }
+
+    const nextPicture =
+      resolved.descriptor !== null && resolved.descriptor !== (agent.picture ?? "")
+        ? resolved.descriptor
+        : null;
+
+    if (!nameChanged && nextPicture === null) {
+      inFlightRef.current = false;
+      setWaiting(false);
+      setAction("view");
+      setSubmitAttempted(false);
       return;
     }
 
@@ -134,6 +162,7 @@ export function AgentInspector({
     if (nameChanged) patch.name = trimmedName;
     if (nextPicture !== null) patch.picture = nextPicture;
 
+    inFlightRef.current = false;
     await runGuarded(
       () => updateAgent(agent.id, patch),
       (updated) => {
@@ -161,7 +190,8 @@ export function AgentInspector({
         : null
       : agent.picture;
   const previewSrc =
-    action === "edit" && pictureSelection.kind === "descriptor"
+    action === "edit" &&
+    (pictureSelection.kind === "descriptor" || pictureSelection.kind === "pending_upload")
       ? (pictureSelection.previewUrl ?? null)
       : null;
   const permissions = combineAgentPermissions(agent);
@@ -173,7 +203,7 @@ export function AgentInspector({
         <div className="landing-dialog-topbar">
           <span className="landing-dialog-brand" aria-hidden="true">
             <span className="profile-agent-brand-diamond" />
-            Agent
+            susu.dev
           </span>
           <button
             type="button"
@@ -193,7 +223,7 @@ export function AgentInspector({
             <h2 className="profile-inspector-title">{agent.name}</h2>
             <div className="profile-member-badges">
               <span className="profile-status-pill" data-status={agent.status}>
-                {agent.status === "active" ? "Active" : "Revoked"}
+                {agent.status === "active" ? "Active" : "Deleted"}
               </span>
               {agent.sandboxId !== undefined && (
                 <span className="profile-role-pill">Sandboxed</span>
@@ -220,7 +250,7 @@ export function AgentInspector({
             </div>
             {agent.revokedAt !== undefined && (
               <div className="profile-inspector-meta-row">
-                <dt>Revoked</dt>
+                <dt>Deleted</dt>
                 <dd>{formatUnixDate(agent.revokedAt)}</dd>
               </div>
             )}
@@ -341,12 +371,12 @@ export function AgentInspector({
                   <span className="landing-field-hint">
                     {draftName.trim() === ""
                       ? "Please enter a name for this agent."
-                      : "Agent names must be 256 characters or fewer without control characters."}
+                      : "Please enter a shorter, plain agent name without invisible characters."}
                   </span>
                 )}
               </div>
               <fieldset className="landing-field profile-scope-fieldset">
-                <legend className="landing-field-label">Appearance</legend>
+                <legend className="landing-field-label">Picture</legend>
                 <PicturePicker
                   initialPicture={agent.picture}
                   palette={palette}
@@ -392,7 +422,7 @@ export function AgentInspector({
           {agent.status === "active" && action === "delete" && (
             <div className="profile-inspector-revoke">
               <p className="profile-inspector-confirm">
-                Delete {agent.name}? Its API keys will be revoked and it will stop working.
+                Delete {agent.name}? Its API keys will be deleted and it will stop working.
               </p>
               <div className="profile-inspector-actions">
                 <button

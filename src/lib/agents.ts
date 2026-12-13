@@ -63,7 +63,7 @@ export const AGENT_ERROR_MESSAGES: Record<AgentErrorCode, string> = {
   agent_not_found: "That agent could not be found.",
   agent_limit_reached: "You've reached the agent limit. Delete an unused agent and try again.",
   agent_revoked: "This agent has been deleted and can no longer be changed.",
-  invalid_agent_name: "Enter a name between 1 and 256 characters without control characters.",
+  invalid_agent_name: "Please enter a shorter, plain agent name without invisible characters.",
   sandbox_not_found: "That sandbox is no longer available.",
   ...PICTURE_ERROR_MESSAGES,
   unavailable: "Agents aren't available right now. Please try again in a moment.",
