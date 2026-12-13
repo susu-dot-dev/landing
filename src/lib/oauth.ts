@@ -1,4 +1,3 @@
-import type { SootVariant } from "@/components/landing/InkStage";
 import { apiUrl } from "./api";
 
 /**
@@ -25,7 +24,7 @@ export type ConsentAgentChoice =
   | {
       new: {
         name: string;
-        profile: { sprite: SootVariant };
+        picture?: string;
         scopes: string[];
         appScopes: string[];
       };
@@ -47,8 +46,10 @@ export type ConsentErrorCode =
   | "invalid_consent"
   /** 400 invalid_agent_name: the new agent name was rejected by authsu. */
   | "invalid_agent_name"
-  /** 400 invalid_agent_profile: the new agent profile (sprite) was rejected by authsu. */
-  | "invalid_agent_profile"
+  /** 400 invalid_picture: the new agent picture descriptor was rejected by authsu. */
+  | "invalid_picture"
+  /** 404 picture_not_found: the referenced library photo does not exist or is not owned by the caller. */
+  | "picture_not_found"
   /** 400 invalid_scope: one or more selected authsu scopes were rejected by authsu. */
   | "invalid_scope"
   /** 400 invalid_app_scopes: one or more selected app scopes were rejected by authsu. */
@@ -71,7 +72,8 @@ export function classifyConsentError(status: number, code: string | undefined): 
   if (status === 400 && code === "invalid_oauth_request") return "invalid_request";
   if (status === 400 && code === "invalid_consent") return "invalid_consent";
   if (status === 400 && code === "invalid_agent_name") return "invalid_agent_name";
-  if (status === 400 && code === "invalid_agent_profile") return "invalid_agent_profile";
+  if (status === 400 && code === "invalid_picture") return "invalid_picture";
+  if (status === 404 && code === "picture_not_found") return "picture_not_found";
   if (status === 400 && code === "invalid_scope") return "invalid_scope";
   if (status === 400 && code === "invalid_app_scopes") return "invalid_app_scopes";
   return "unknown";

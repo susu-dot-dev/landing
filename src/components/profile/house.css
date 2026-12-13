@@ -43,14 +43,14 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 10px 20px 10px;
+  padding: 14px 20px 10px;
   pointer-events: auto;
   box-sizing: border-box;
   overflow: hidden;
 }
 
 .house-room-attic {
-  padding: 8px 20px 8px;
+  padding: 14px 20px 8px;
 }
 
 .house-room-header {
@@ -83,11 +83,12 @@
 
 .house-room-title {
   margin: 0;
+  padding-right: 0.12em;
   font-family: var(--font-editorial);
   font-size: 1.12rem;
   font-style: italic;
   font-weight: 600;
-  line-height: 1.1;
+  line-height: 1.25;
   color: var(--sheet-ink);
   white-space: nowrap;
   overflow: hidden;
@@ -228,15 +229,18 @@
 
 .house-agent-sprite {
   position: relative;
-  width: 62px;
-  height: auto;
-  display: block;
   filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.22));
   animation: profile-soot-bob 3.6s ease-in-out infinite;
   pointer-events: none;
 }
 
-.house-agent[data-compact="true"] .house-agent-sprite {
+.house-agent-sprite:not(.picture-avatar) {
+  width: 62px;
+  height: auto;
+  display: block;
+}
+
+.house-agent[data-compact="true"] .house-agent-sprite:not(.picture-avatar) {
   width: 48px;
 }
 
@@ -415,7 +419,11 @@
 
 @media (max-width: 719px) {
   .house-room-overlay {
-    padding: 8px 12px 8px;
+    padding: 14px 12px 8px;
+  }
+
+  .house-room-title {
+    font-size: 1rem;
   }
 
   .house-room-floor {
@@ -423,7 +431,7 @@
     padding: 0 2px 4px;
   }
 
-  .house-agent-sprite {
+  .house-agent-sprite:not(.picture-avatar) {
     width: 52px;
   }
 

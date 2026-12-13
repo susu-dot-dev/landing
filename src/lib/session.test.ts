@@ -15,6 +15,7 @@ test("fetchSession calls GET /oauth/userinfo and parses identity claims", async 
         name: "Ada",
         email: "ada@example.com",
         email_verified: false,
+        picture: "monogram:vermilion:AD",
       }),
     );
   }) as typeof fetch;
@@ -25,16 +26,18 @@ test("fetchSession calls GET /oauth/userinfo and parses identity claims", async 
     name: "Ada",
     email: "ada@example.com",
     emailVerified: false,
+    picture: "monogram:vermilion:AD",
   });
   expect(url).toBe("/oauth/userinfo");
 
   // Optional claims may be absent or empty.
-  expect(await fetchSession(json({ sub: "u2", name: "", email: "" }))).toEqual({
+  expect(await fetchSession(json({ sub: "u2", name: "", email: "", picture: "" }))).toEqual({
     userId: "u2",
     orgId: "",
     name: null,
     email: null,
     emailVerified: null,
+    picture: null,
   });
 });
 
@@ -64,6 +67,7 @@ test("all session calls default to global fetch with credentials", async () => {
     name: "Ada",
     email: null,
     emailVerified: null,
+    picture: null,
   });
   expect(await logout()).toBe(true);
   expect(inits.map((i) => i.credentials)).toEqual(["include", "include"]);

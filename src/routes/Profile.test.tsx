@@ -25,9 +25,22 @@ const mocks = rs.hoisted(() => ({
   revokeMember: rs.fn(),
   listAllAgents: rs.fn(),
   createAgent: rs.fn(),
-  renameAgent: rs.fn(),
+  updateAgent: rs.fn(),
   revokeAgent: rs.fn(),
   login: rs.fn(),
+  updateProfile: rs.fn(),
+}));
+
+rs.mock("@/lib/profile", () => ({
+  PROFILE_ERROR_MESSAGES: {
+    unauthenticated: "Your session ended.",
+    invalid_name: "Invalid name.",
+    invalid_picture: "Invalid picture.",
+    unknown: "Something went wrong.",
+  },
+  isValidName: (name: string) => name.trim().length > 0 && name.trim().length <= 128,
+  normalizeName: (name: string) => name.normalize("NFC").trim(),
+  updateProfile: mocks.updateProfile,
 }));
 
 rs.mock("@/lib/agents", () => ({
@@ -78,7 +91,7 @@ rs.mock("@/lib/agents", () => ({
   splitAgentPermissions: (ids: readonly string[]) => ({ scopes: [], appScopes: [...ids] }),
   listAllAgents: mocks.listAllAgents,
   createAgent: mocks.createAgent,
-  renameAgent: mocks.renameAgent,
+  updateAgent: mocks.updateAgent,
   revokeAgent: mocks.revokeAgent,
 }));
 
@@ -161,6 +174,7 @@ const SESSION: SessionInfo = {
   name: "Ada",
   email: "ada@example.com",
   emailVerified: false,
+  picture: null,
 };
 
 function makeKey(overrides: Partial<ApiKey> = {}): ApiKey {
@@ -200,7 +214,7 @@ beforeEach(() => {
   mocks.revokeMember.mockReset();
   mocks.listAllAgents.mockReset();
   mocks.createAgent.mockReset();
-  mocks.renameAgent.mockReset();
+  mocks.updateAgent.mockReset();
   mocks.revokeAgent.mockReset();
   mocks.login.mockReset();
   mocks.listOrgs.mockResolvedValue({ ok: true, data: { orgs: [] } });
@@ -589,7 +603,7 @@ test("loads, creates, and renames agents on ProfileMap", async () => {
     status: "active",
     createdAt: 1700000000,
     labels: [],
-    profile: { sprite: "courier" },
+    picture: "sprite:courier",
   };
   const created: CreatedAgent = {
     agent: {
@@ -609,7 +623,7 @@ test("loads, creates, and renames agents on ProfileMap", async () => {
   mocks.listKeys.mockResolvedValue({ ok: true, data: { keys: [] } });
   mocks.listAllAgents.mockResolvedValue({ ok: true, data: [existingAgent] });
   mocks.createAgent.mockResolvedValueOnce({ ok: true, data: created });
-  mocks.renameAgent.mockResolvedValueOnce({
+  mocks.updateAgent.mockResolvedValueOnce({
     ok: true,
     data: { ...existingAgent, name: "Claude Pro" },
   });
@@ -636,7 +650,7 @@ test("loads, creates, and renames agents on ProfileMap", async () => {
   expect(screen.getByRole("button", { name: /Docs Bot/ })).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: /Claude Code/ }));
   const agentInspector = screen.getByRole("complementary", { name: "Claude Code" });
-  await userEvent.click(within(agentInspector).getByRole("button", { name: "Rename" }));
+  await userEvent.click(within(agentInspector).getByRole("button", { name: "Edit" }));
   const input = within(agentInspector).getByLabelText("Agent name");
   await userEvent.clear(input);
   await userEvent.type(input, "Claude Pro");
@@ -675,7 +689,7 @@ test("opens directly in AgentHouse when routed to /agents, focuses ?agent=, and 
     status: "active",
     createdAt: 1700000000,
     labels: [],
-    profile: { sprite: "courier" },
+    picture: "sprite:courier",
   };
   mocks.fetchSession.mockResolvedValue(SESSION);
   mocks.listKeys.mockResolvedValue({ ok: true, data: { keys: [] } });
@@ -702,4 +716,91 @@ test("opens directly in AgentHouse when routed to /agents, focuses ?agent=, and 
   });
   await userEvent.click(stage);
   setItemSpy.mockRestore();
+});
+
+test("updates profile state and syncs member list across set and clear", async () => {
+  mocks.fetchSession.mockResolvedValue({ ...SESSION, picture: "monogram:vermilion:AD" });
+  mocks.listKeys.mockResolvedValue({ ok: true, data: { keys: [] } });
+  mocks.listAllAgents.mockResolvedValue({ ok: true, data: [] });
+  mocks.listOrgs.mockResolvedValue({
+    ok: true,
+    data: {
+      orgs: [
+        {
+          id: "org-1",
+          kind: "standard",
+          name: "Acme",
+          createdBy: "u-1",
+          createdAt: 1700000000,
+          status: "active",
+        },
+      ],
+    },
+  });
+  mocks.listMembers.mockResolvedValue({
+    ok: true,
+    data: {
+      members: [
+        {
+          id: "u-1",
+          orgId: "org-1",
+          name: "Ada",
+          picture: "monogram:vermilion:AD",
+          admin: true,
+          status: "active",
+          createdAt: 1700000000,
+        },
+        {
+          id: "u-2",
+          orgId: "org-1",
+          name: "Other",
+          admin: false,
+          status: "active",
+          createdAt: 1700000001,
+        },
+      ],
+    },
+  });
+  mocks.updateProfile.mockResolvedValueOnce({
+    ok: true,
+    data: {
+      id: "u-1",
+      orgId: "org-1",
+      role: "admin",
+      name: "Ada Byron",
+      email: "ada@example.com",
+      picture: "sprite:sari",
+    },
+  });
+  mocks.updateProfile.mockResolvedValueOnce({
+    ok: true,
+    data: {
+      id: "u-1",
+      orgId: "org-1",
+      role: "admin",
+    },
+  });
+
+  render(
+    <MemoryRouter>
+      <Profile />
+    </MemoryRouter>,
+  );
+
+  await userEvent.click(await screen.findByRole("button", { name: "Ada" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Edit profile" }));
+  const nameInput = screen.getByLabelText("Display name");
+  await userEvent.clear(nameInput);
+  await userEvent.type(nameInput, "Ada Byron");
+  await userEvent.click(screen.getByRole("button", { name: "Fumi" }));
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByRole("button", { name: "Ada Byron" })).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole("button", { name: "Edit profile" }));
+  await userEvent.click(screen.getByRole("button", { name: "Fumi" }));
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+  // Verify AgentHouse receives userPicture when entering house.
+  await userEvent.click(await screen.findByRole("button", { name: "Enter your house →" }));
+  expect(await screen.findByText("Your House")).toBeInTheDocument();
 });

@@ -1,19 +1,19 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
-import { sootSrc, sootSrcSet } from "@/components/landing/InkStage";
 import type { PaletteKey } from "@/components/landing/types";
 import {
   AGENT_ERROR_MESSAGES,
   type Agent,
   combineAgentPermissions,
-  DEFAULT_AGENT_SPRITE,
   isValidAgentName,
   permissionLabel,
-  renameAgent,
   revokeAgent,
+  updateAgent,
 } from "@/lib/agents";
 import { runWithApproval } from "@/lib/approvals";
 import { profileActionErrorMessage } from "@/lib/passkeyMessages";
 import { formatUnixDate } from "./orgHelpers";
+import { PictureAvatar } from "./PictureAvatar";
+import { PicturePicker, type PictureSelection } from "./PicturePicker";
 
 export interface AgentInspectorProps {
   agent: Agent;
@@ -24,7 +24,7 @@ export interface AgentInspectorProps {
   onUnauthenticated: () => void;
 }
 
-type AgentAction = "view" | "rename" | "delete";
+type AgentAction = "view" | "edit" | "delete";
 
 export function AgentInspector({
   agent,
@@ -42,6 +42,9 @@ export function AgentInspector({
 
   const [action, setAction] = useState<AgentAction>("view");
   const [draftName, setDraftName] = useState(agent.name);
+  const [pictureSelection, setPictureSelection] = useState<PictureSelection>(() =>
+    agent.picture ? { kind: "descriptor", value: agent.picture } : { kind: "none" },
+  );
   const [permissionsExpanded, setPermissionsExpanded] = useState(false);
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [waiting, setWaiting] = useState(false);
@@ -59,11 +62,14 @@ export function AgentInspector({
     prevIdRef.current = agent.id;
     setAction("view");
     setDraftName(agent.name);
+    setPictureSelection(
+      agent.picture ? { kind: "descriptor", value: agent.picture } : { kind: "none" },
+    );
     setPermissionsExpanded(false);
     setSubmitAttempted(false);
     setWaiting(false);
     setError("");
-  }, [agent.id, agent.name]);
+  }, [agent.id, agent.name, agent.picture]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -77,7 +83,7 @@ export function AgentInspector({
   }, [onClose]);
 
   const runGuarded = async (
-    request: () => ReturnType<typeof renameAgent>,
+    request: () => ReturnType<typeof updateAgent>,
     onSuccess: (updated: Agent) => void,
   ) => {
     if (inFlightRef.current) return;
@@ -99,15 +105,37 @@ export function AgentInspector({
     onSuccess(result.data);
   };
 
-  const handleRenameSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  const handleEditSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSubmitAttempted(true);
     if (!isValidAgentName(draftName)) {
       nameInputRef.current?.focus();
       return;
     }
+
+    const trimmedName = draftName.trim();
+    const nameChanged = trimmedName !== agent.name;
+    const nextPicture =
+      pictureSelection.kind === "descriptor" && pictureSelection.value !== (agent.picture ?? "")
+        ? pictureSelection.value
+        : null;
+
+    if (pictureSelection.kind === "none" && (!nameChanged || agent.picture !== undefined)) {
+      setError(AGENT_ERROR_MESSAGES.invalid_picture);
+      return;
+    }
+
+    if (!nameChanged && nextPicture === null) {
+      setAction("view");
+      return;
+    }
+
+    const patch: { name?: string; picture?: string | null } = {};
+    if (nameChanged) patch.name = trimmedName;
+    if (nextPicture !== null) patch.picture = nextPicture;
+
     await runGuarded(
-      () => renameAgent(agent.id, draftName.trim()),
+      () => updateAgent(agent.id, patch),
       (updated) => {
         setAction("view");
         setSubmitAttempted(false);
@@ -126,7 +154,16 @@ export function AgentInspector({
     );
   };
 
-  const variant = agent.profile.sprite ?? DEFAULT_AGENT_SPRITE;
+  const previewPicture =
+    action === "edit"
+      ? pictureSelection.kind === "descriptor"
+        ? pictureSelection.value
+        : null
+      : agent.picture;
+  const previewSrc =
+    action === "edit" && pictureSelection.kind === "descriptor"
+      ? (pictureSelection.previewUrl ?? null)
+      : null;
   const permissions = combineAgentPermissions(agent);
   const showNameHint = submitAttempted && !isValidAgentName(draftName);
 
@@ -164,12 +201,13 @@ export function AgentInspector({
             </div>
           </div>
           <div className="landing-dialog-soot" aria-hidden="true">
-            <img
-              className="landing-dialog-soot-img"
-              src={sootSrc(palette, variant)}
-              srcSet={sootSrcSet(palette, variant)}
-              sizes="96px"
-              alt=""
+            <PictureAvatar
+              picture={previewPicture}
+              previewSrc={previewSrc}
+              palette={palette}
+              fallbackName={action === "edit" ? draftName || agent.name : agent.name}
+              size="lg"
+              imgClassName="landing-dialog-soot-img"
             />
           </div>
         </div>
@@ -233,7 +271,7 @@ export function AgentInspector({
             <p role="status" aria-live="polite" className="landing-dialog-status">
               <span className="landing-dialog-status-row">
                 <span className="landing-dialog-pulse" aria-hidden="true" />
-                {action === "delete" ? "Deleting agent…" : "Saving agent name…"}
+                {action === "delete" ? "Deleting agent…" : "Saving agent…"}
               </span>
             </p>
           )}
@@ -250,14 +288,17 @@ export function AgentInspector({
                 type="button"
                 className="profile-action-btn"
                 onClick={() => {
-                  setAction("rename");
+                  setAction("edit");
                   setDraftName(agent.name);
+                  setPictureSelection(
+                    agent.picture ? { kind: "descriptor", value: agent.picture } : { kind: "none" },
+                  );
                   setSubmitAttempted(false);
                   setError("");
                   queueMicrotask(() => nameInputRef.current?.focus());
                 }}
               >
-                Rename
+                Edit
               </button>
               <button
                 type="button"
@@ -272,10 +313,10 @@ export function AgentInspector({
             </div>
           )}
 
-          {agent.status === "active" && action === "rename" && (
+          {agent.status === "active" && action === "edit" && (
             <form
               className="landing-dialog-form profile-inspector-rename"
-              onSubmit={(event) => void handleRenameSubmit(event)}
+              onSubmit={(event) => void handleEditSubmit(event)}
               noValidate
             >
               <div className="landing-field">
@@ -304,6 +345,20 @@ export function AgentInspector({
                   </span>
                 )}
               </div>
+              <fieldset className="landing-field profile-scope-fieldset">
+                <legend className="landing-field-label">Appearance</legend>
+                <PicturePicker
+                  initialPicture={agent.picture}
+                  palette={palette}
+                  nameHint={draftName}
+                  disabled={waiting}
+                  onSelectionChange={(next) => {
+                    setPictureSelection(next);
+                    if (error !== "") setError("");
+                  }}
+                  onUnauthenticated={onUnauthenticated}
+                />
+              </fieldset>
               <div className="profile-inspector-actions">
                 <button
                   type="submit"
@@ -319,6 +374,11 @@ export function AgentInspector({
                   onClick={() => {
                     setAction("view");
                     setDraftName(agent.name);
+                    setPictureSelection(
+                      agent.picture
+                        ? { kind: "descriptor", value: agent.picture }
+                        : { kind: "none" },
+                    );
                     setSubmitAttempted(false);
                     setError("");
                   }}

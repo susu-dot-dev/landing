@@ -5,11 +5,16 @@ import {
   InkSheetPage,
   resolveInitialPalette,
   type SootVariant,
-  sootSrc,
-  sootSrcSet,
 } from "@/components/landing/InkStage";
 import { LoginDialog, type View } from "@/components/landing/LoginDialog";
 import "@/components/oauth/consent.css";
+import { AppearanceField } from "@/components/profile/AppearanceField";
+import { PictureAvatar } from "@/components/profile/PictureAvatar";
+import {
+  describePictureSelection,
+  type PictureSelection,
+  shufflePictureSelection,
+} from "@/components/profile/PicturePicker";
 import {
   AGENT_PERMISSION_GROUPS,
   AGENT_PERMISSIONS,
@@ -42,6 +47,7 @@ import {
   submitConsent,
 } from "@/lib/oauth";
 import { AGENT_CONSENT_ERROR_MESSAGES } from "@/lib/passkeyMessages";
+import { formatSpritePicture } from "@/lib/pictures";
 import { fetchSession } from "@/lib/session";
 import { navigateTo } from "./OAuthLogin";
 
@@ -118,6 +124,12 @@ function randomAgentSprite(): SootVariant {
   return (AGENT_SPRITES[index] as (typeof AGENT_SPRITES)[number]).id;
 }
 
+function defaultAgentName(view: OAuthRequestView): string {
+  const client = (view.clientName ?? "").trim();
+  if (client !== "") return client;
+  return (view.clientHost ?? "").trim();
+}
+
 export function OAuthConsent() {
   const [params] = useSearchParams();
   const fromUrl = params.get(REQUEST_PARAM);
@@ -135,13 +147,19 @@ export function OAuthConsent() {
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [expandedAgentIds, setExpandedAgentIds] = useState<ReadonlySet<string>>(() => new Set());
   const [newName, setNewName] = useState("");
-  const [sprite, setSprite] = useState<SootVariant>(randomAgentSprite);
+  const [initialSprite] = useState<SootVariant>(randomAgentSprite);
+  const [pictureSelection, setPictureSelection] = useState<PictureSelection>(() => ({
+    kind: "descriptor",
+    value: formatSpritePicture(initialSprite),
+  }));
+  const [appearanceExpanded, setAppearanceExpanded] = useState(false);
+  const [appearanceSyncKey, setAppearanceSyncKey] = useState(0);
   const [scopeMode, setScopeMode] = useState<ScopeMode>(DEFAULT_AGENT_SCOPE_PRESET);
   const [selectedPermissions, setSelectedPermissions] = useState<string[]>(() =>
     resolveStandardPermissions(),
   );
   const [submitAttempted, setSubmitAttempted] = useState(false);
-  const [submitError, setSubmitError] = useState<ConsentErrorCode | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const answeringRef = useRef(false);
@@ -202,6 +220,7 @@ export function OAuthConsent() {
         return;
       }
       setRequestView(view);
+      setNewName(defaultAgentName(view));
       setSelectedPermissions(resolveStandardPermissions(view.scopes));
       if (session) {
         void loadAgents();
@@ -244,7 +263,7 @@ export function OAuthConsent() {
       }
 
       answeringRef.current = false;
-      setSubmitError(result.code);
+      setSubmitError(AGENT_CONSENT_ERROR_MESSAGES[result.code]);
       setState({ kind: "ready" });
     },
     [request],
@@ -283,7 +302,14 @@ export function OAuthConsent() {
 
     setSubmitAttempted(true);
     if (!isValidAgentName(newName)) {
+      setAppearanceExpanded(true);
       nameInputRef.current?.focus();
+      return;
+    }
+
+    if (pictureSelection.kind === "none") {
+      setAppearanceExpanded(true);
+      setSubmitError(AGENT_CONSENT_ERROR_MESSAGES.invalid_picture);
       return;
     }
 
@@ -291,7 +317,7 @@ export function OAuthConsent() {
     void answer(true, {
       new: {
         name: newName.trim(),
-        profile: { sprite },
+        picture: pictureSelection.value,
         scopes,
         appScopes,
       },
@@ -327,17 +353,21 @@ export function OAuthConsent() {
   const app = requestView?.clientName ?? requestView?.clientHost ?? "this app";
   const signedOut = state.kind === "signin";
   const isError = state.kind === "error" || state.kind === "missing";
+  const handleUnauthenticated = useCallback(() => setState(SIGN_IN), []);
+
   const showNameHint = submitAttempted && pickerMode === "create" && !isValidAgentName(newName);
 
   const selectedAgent =
     pickerMode === "existing" ? agents.find((a) => a.id === selectedAgentId) : undefined;
-  const heroSoot: SootVariant = isError
-    ? "blazer"
+  const heroPicture = isError
+    ? formatSpritePicture("blazer")
     : state.kind === "ready"
       ? pickerMode === "create"
-        ? sprite
-        : (selectedAgent?.profile.sprite ?? DEFAULT_AGENT_SPRITE)
-      : "courier";
+        ? pictureSelection.kind === "descriptor"
+          ? pictureSelection.value
+          : null
+        : (selectedAgent?.picture ?? null)
+      : formatSpritePicture("courier");
 
   const sheetTitle =
     state.kind === "abandoned"
@@ -363,6 +393,14 @@ export function OAuthConsent() {
               ? `You can close this tab, or head back to ${app} anytime.`
               : undefined;
 
+  const appearanceSummary = describePictureSelection(pictureSelection);
+
+  const shuffleAppearance = () => {
+    setPictureSelection((current) => shufflePictureSelection(current));
+    setAppearanceSyncKey((k) => k + 1);
+    setSubmitError(null);
+  };
+
   const primaryGroups = AGENT_PERMISSION_GROUPS.filter((g) => !g.advanced);
   const advancedPermissions = AGENT_PERMISSIONS.filter((p) => p.group === "advanced");
   const selectedAdvancedCount = advancedPermissions.filter((p) =>
@@ -374,7 +412,29 @@ export function OAuthConsent() {
       initialPalette={palette}
       title={sheetTitle}
       description={sheetDescription}
-      soot={heroSoot}
+      heroMedia={
+        <PictureAvatar
+          picture={heroPicture}
+          previewSrc={
+            state.kind === "ready" &&
+            pickerMode === "create" &&
+            pictureSelection.kind === "descriptor"
+              ? (pictureSelection.previewUrl ?? null)
+              : null
+          }
+          palette={palette}
+          fallbackName={
+            state.kind === "ready"
+              ? pickerMode === "create"
+                ? newName
+                : selectedAgent?.name
+              : undefined
+          }
+          fallbackSprite={DEFAULT_AGENT_SPRITE}
+          size="lg"
+          imgClassName="landing-dialog-soot-img"
+        />
+      }
       wide={state.kind === "ready"}
     >
       <div aria-live="polite" className="landing-dialog-form">
@@ -472,7 +532,6 @@ export function OAuthConsent() {
                 <legend className="landing-field-label">Select an agent</legend>
                 <div className="consent-agent-list">
                   {agents.map((agent) => {
-                    const agentSprite = agent.profile.sprite ?? DEFAULT_AGENT_SPRITE;
                     const selected = selectedAgentId === agent.id;
                     const permissions = combineAgentPermissions(agent);
                     const expanded = expandedAgentIds.has(agent.id);
@@ -502,13 +561,13 @@ export function OAuthConsent() {
                           }}
                         />
                         <label htmlFor={radioId} className="consent-agent-sprite-link">
-                          <img
+                          <PictureAvatar
+                            picture={agent.picture}
+                            palette={palette}
+                            fallbackName={agent.name}
+                            size="sm"
                             className="consent-agent-sprite"
-                            src={sootSrc(palette, agentSprite)}
-                            srcSet={sootSrcSet(palette, agentSprite)}
-                            sizes="44px"
-                            alt=""
-                            aria-hidden="true"
+                            imgClassName="consent-agent-sprite"
                           />
                         </label>
                         <div className="consent-agent-info">
@@ -581,57 +640,53 @@ export function OAuthConsent() {
                   </div>
                 )}
 
-                <div className="landing-field">
-                  <label htmlFor={nameId} className="landing-field-label">
-                    Agent name
-                  </label>
-                  <input
-                    ref={nameInputRef}
-                    id={nameId}
-                    name="agent-name"
-                    type="text"
-                    autoComplete="off"
-                    placeholder={requestView.clientName ?? "e.g. Claude Code"}
-                    className="landing-field-input"
-                    value={newName}
-                    onChange={(event) => {
-                      setNewName(event.target.value);
-                      setSubmitError(null);
-                    }}
-                  />
-                  {showNameHint && (
-                    <span className="landing-field-hint">
-                      {newName.trim() === ""
-                        ? "Please enter a name for this agent."
-                        : "Agent names must be 256 characters or fewer without control characters."}
-                    </span>
-                  )}
-                </div>
-
-                <fieldset className="landing-field consent-fieldset">
-                  <legend className="landing-field-label">Character</legend>
-                  <div className="consent-sprite-grid">
-                    {AGENT_SPRITES.map((option) => (
-                      <button
-                        key={option.id}
-                        type="button"
-                        className="consent-sprite-option"
-                        aria-pressed={sprite === option.id}
-                        onClick={() => setSprite(option.id)}
-                      >
-                        <img
-                          className="consent-sprite-thumb"
-                          src={sootSrc(palette, option.id)}
-                          srcSet={sootSrcSet(palette, option.id)}
-                          sizes="40px"
-                          alt=""
-                          aria-hidden="true"
-                        />
-                        <span>{option.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                </fieldset>
+                <AppearanceField
+                  fieldsetClassName="landing-field consent-fieldset"
+                  selection={pictureSelection}
+                  defaultPicture={formatSpritePicture(initialSprite)}
+                  palette={palette}
+                  nameHint={newName}
+                  imgClassName="consent-agent-sprite"
+                  titleText={newName.trim() || "Untitled agent"}
+                  subtitleText={`${appearanceSummary.title} · ${appearanceSummary.subtitle}`}
+                  expanded={appearanceExpanded}
+                  syncKey={appearanceSyncKey}
+                  onToggleExpanded={() => setAppearanceExpanded((open) => !open)}
+                  onShuffle={shuffleAppearance}
+                  onSelectionChange={(next) => {
+                    setPictureSelection(next);
+                    setSubmitError(null);
+                  }}
+                  onUnauthenticated={handleUnauthenticated}
+                  drawerHeader={
+                    <div className="landing-field">
+                      <label htmlFor={nameId} className="landing-field-label">
+                        Agent name
+                      </label>
+                      <input
+                        ref={nameInputRef}
+                        id={nameId}
+                        name="agent-name"
+                        type="text"
+                        autoComplete="off"
+                        placeholder="e.g. Claude Code"
+                        className="landing-field-input"
+                        value={newName}
+                        onChange={(event) => {
+                          setNewName(event.target.value);
+                          setSubmitError(null);
+                        }}
+                      />
+                      {showNameHint && (
+                        <span className="landing-field-hint">
+                          {newName.trim() === ""
+                            ? "Please enter a name for this agent."
+                            : "Agent names must be 256 characters or fewer without control characters."}
+                        </span>
+                      )}
+                    </div>
+                  }
+                />
 
                 <fieldset className="landing-field consent-fieldset">
                   <legend className="landing-field-label">Permissions</legend>
@@ -711,7 +766,7 @@ export function OAuthConsent() {
 
             {submitError && (
               <p role="alert" className="landing-dialog-alert">
-                {AGENT_CONSENT_ERROR_MESSAGES[submitError]}
+                {submitError}
               </p>
             )}
 

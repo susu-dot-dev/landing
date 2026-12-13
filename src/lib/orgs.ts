@@ -27,6 +27,7 @@ export interface OrgMember {
   id: string;
   orgId: string;
   name?: string;
+  picture?: string;
   admin: boolean;
   status: OrgMemberStatus;
   createdAt: number; // Unix seconds
@@ -36,6 +37,7 @@ export interface OrgMember {
 export interface DirectoryMember {
   id: string;
   name: string;
+  picture?: string;
 }
 
 export type OrgErrorCode =

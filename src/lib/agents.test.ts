@@ -46,7 +46,7 @@ const rawAgent = (overrides: Record<string, unknown> = {}) => ({
   status: "active",
   createdAt: 1700000000,
   labels: ["cli"],
-  profile: { sprite: "cape" },
+  picture: "sprite:cape",
   ...overrides,
 });
 
@@ -179,7 +179,6 @@ test("isSelectableConsentAgent keeps only active non-sandbox agents", () => {
     status: "active",
     createdAt: 1,
     labels: [],
-    profile: {},
   };
   expect(isSelectableConsentAgent(base)).toBe(true);
   expect(isSelectableConsentAgent({ ...base, status: "revoked" })).toBe(false);
@@ -199,12 +198,12 @@ describe("listAgents", () => {
             revokedAt: 1700000100,
             sandboxId: "sb-1",
             labels: ["ok", 123],
-            profile: { sprite: "not-a-sprite" },
+            picture: "monogram:indigo:AG",
           }),
           rawAgent({
             id: "agent-3",
             labels: "not-an-array",
-            profile: null,
+            picture: null,
           }),
         ],
         next: "cursor-2",
@@ -226,7 +225,7 @@ describe("listAgents", () => {
             status: "active",
             createdAt: 1700000000,
             labels: ["cli"],
-            profile: { sprite: "cape" },
+            picture: "sprite:cape",
           },
           {
             id: "agent-2",
@@ -238,7 +237,7 @@ describe("listAgents", () => {
             createdAt: 1700000000,
             labels: ["ok"],
             sandboxId: "sb-1",
-            profile: {},
+            picture: "monogram:indigo:AG",
           },
           {
             id: "agent-3",
@@ -248,7 +247,6 @@ describe("listAgents", () => {
             status: "active",
             createdAt: 1700000000,
             labels: [],
-            profile: {},
           },
         ],
         next: "cursor-2",
@@ -359,7 +357,7 @@ describe("createAgent, renameAgent, and revokeAgent", () => {
         name: "  Docs Bot  ",
         scopes: ["agent:read"],
         appScopes: ["pages:read"],
-        profile: { sprite: "cape" },
+        picture: "sprite:cape",
         sandboxId: "sbx-1",
       },
       fetchFn,
@@ -375,7 +373,7 @@ describe("createAgent, renameAgent, and revokeAgent", () => {
       name: "Docs Bot",
       scopes: ["agent:read"],
       appScopes: ["pages:read"],
-      profile: { sprite: "cape" },
+      picture: "sprite:cape",
       sandboxId: "sbx-1",
     });
   });
@@ -495,5 +493,49 @@ describe("createAgent, renameAgent, and revokeAgent", () => {
     expect(matchesAgentQuery(agent, "pages:write")).toBe(true);
     expect(matchesAgentQuery(agent, "RUNNER")).toBe(true);
     expect(matchesAgentQuery(agent, "nonexistent")).toBe(false);
+  });
+
+  test("updateAgentPicture handles descriptors, null clear, approvals, and errors", async () => {
+    const { updateAgent, updateAgentPicture } = await import("./agents");
+
+    const okPatch = fetcher(json(200, rawAgent({ picture: "monogram:moss:AB" })));
+    const patchRes = await updateAgentPicture("ag-1", "monogram:moss:AB", okPatch.fetchFn);
+    expect(patchRes.ok).toBe(true);
+    if (patchRes.ok) expect(patchRes.data.picture).toBe("monogram:moss:AB");
+
+    const okClear = fetcher(json(200, rawAgent()));
+    expect((await updateAgentPicture("ag-1", null, okClear.fetchFn)).ok).toBe(true);
+
+    expect(await updateAgentPicture("ag-1", "bad", fetcher(json(200, null)).fetchFn)).toEqual({
+      ok: false,
+      code: "unknown",
+    });
+    expect(
+      await updateAgentPicture(
+        "ag-1",
+        "sprite:courier",
+        fetcher(json(400, { error: { code: "invalid_picture" } })).fetchFn,
+      ),
+    ).toEqual({ ok: false, code: "invalid_picture" });
+    expect(
+      await updateAgentPicture(
+        "ag-1",
+        "picture:missing",
+        fetcher(json(404, { error: { code: "picture_not_found" } })).fetchFn,
+      ),
+    ).toEqual({ ok: false, code: "picture_not_found" });
+
+    const approvalNeed = fetcher(
+      json(403, { error: { code: "approval_needed", data: { approvalId: "apr-1" } } }),
+    );
+    expect(await updateAgentPicture("ag-1", null, approvalNeed.fetchFn)).toEqual({
+      ok: false,
+      code: "approval_needed",
+      approvalId: "apr-1",
+    });
+
+    rs.stubGlobal("fetch", async () => json(200, rawAgent({ picture: "sprite:courier" })));
+    expect((await updateAgent("ag-1", { name: "Global" })).ok).toBe(true);
+    expect((await updateAgentPicture("ag-1", "sprite:courier")).ok).toBe(true);
   });
 });

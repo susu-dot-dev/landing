@@ -157,7 +157,7 @@ function makeAgent(overrides: Partial<Agent> = {}): Agent {
     status: "active",
     createdAt: 1700000000,
     labels: [],
-    profile: { sprite: "courier" },
+    picture: "sprite:courier",
     ...overrides,
   };
 }
@@ -1095,7 +1095,7 @@ test("connects Agents layer and global search to AgentHouse with deep-link and c
     name: "Old Bot",
     status: "revoked",
     revokedAt: 1700005000,
-    profile: {},
+    picture: undefined,
   });
 
   const onAgentCreated = rs.fn();
@@ -1250,7 +1250,9 @@ test("shows agent empty-state CTA for zero agents and supports House landmark wi
       <ProfileMap
         userName={null}
         keys={[]}
-        agents={[makeAgent({ id: "ag-rev", name: "Retired Bot", status: "revoked", profile: {} })]}
+        agents={[
+          makeAgent({ id: "ag-rev", name: "Retired Bot", status: "revoked", picture: undefined }),
+        ]}
         initialPalette="sumi"
         createMap={() => makeFakeMap()}
         onKeyCreated={rs.fn()}
@@ -1264,4 +1266,65 @@ test("shows agent empty-state CTA for zero agents and supports House landmark wi
 
   await userEvent.click(screen.getByRole("button", { name: /Your House/ }));
   expect(onEnterHouse).toHaveBeenCalledWith(null);
+});
+
+test("supports userPicture in toolbar, Edit profile from account menu, and OrgInspector onEditProfile", async () => {
+  const onProfileUpdated = rs.fn();
+  render(
+    <MemoryRouter>
+      <ProfileMap
+        userId="u-1"
+        userOrgId="org-1"
+        userName="Ada"
+        userEmail="ada@example.com"
+        userPicture="monogram:vermilion:AD"
+        keys={[]}
+        agents={[]}
+        orgs={[
+          {
+            id: "org-1",
+            kind: "standard",
+            name: "Acme",
+            createdBy: "u-1",
+            createdAt: 1700000000,
+            status: "active",
+          },
+        ]}
+        members={[
+          {
+            id: "u-1",
+            orgId: "org-1",
+            name: "Ada",
+            picture: "monogram:vermilion:AD",
+            admin: true,
+            status: "active",
+            createdAt: 1700000000,
+          },
+        ]}
+        initialPalette="sumi"
+        createMap={() => makeFakeMap()}
+        onKeyCreated={rs.fn()}
+        onKeyUpdated={rs.fn()}
+        onProfileUpdated={onProfileUpdated}
+        onEnterHouse={rs.fn()}
+        onUnauthenticated={rs.fn()}
+        onLogout={rs.fn()}
+      />
+    </MemoryRouter>,
+  );
+
+  await userEvent.click(screen.getByRole("button", { name: "Ada" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Edit profile" }));
+  expect(screen.getByRole("complementary", { name: "Profile details" })).toBeInTheDocument();
+  expect(screen.getByLabelText("Display name")).toHaveValue("Ada");
+  await userEvent.click(screen.getByRole("button", { name: "Close details" }));
+
+  await userEvent.click(
+    within(screen.getByRole("group", { name: "Map layers" })).getByRole("button", {
+      name: /Organization/,
+    }),
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Ada, Admin" }));
+  await userEvent.click(screen.getByRole("button", { name: "Edit profile" }));
+  expect(screen.getByRole("complementary", { name: "Profile details" })).toBeInTheDocument();
 });

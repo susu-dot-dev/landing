@@ -8,19 +8,19 @@ import {
   InkHouse,
   SANDBOX_ROOMS_PER_FLOOR,
 } from "@/canvas";
-import { InkDefs, sootSrc, sootSrcSet } from "@/components/landing/InkStage";
+import { InkDefs } from "@/components/landing/InkStage";
 import type { PaletteKey } from "@/components/landing/types";
 import {
   type Agent,
   type CreatedAgent,
   combineAgentPermissions,
-  DEFAULT_AGENT_SPRITE,
   matchesAgentQuery,
 } from "@/lib/agents";
 import type { Org } from "@/lib/orgs";
 import { AgentInspector } from "./AgentInspector";
 import { CreateAgentDialog } from "./CreateAgentDialog";
 import { formatSandboxTimeLeft } from "./orgHelpers";
+import { PictureAvatar } from "./PictureAvatar";
 import "./house.css";
 
 export type HouseFactory = (canvas: HTMLCanvasElement, options: HouseOptions) => HouseController;
@@ -29,6 +29,7 @@ const defaultCreateHouse: HouseFactory = (canvas, options) => new InkHouse(canva
 
 export interface AgentHouseProps {
   userName: string | null;
+  userPicture?: string | null;
   agents: readonly Agent[];
   sandboxes: readonly Org[];
   palette: PaletteKey;
@@ -51,6 +52,7 @@ export interface AgentHouseProps {
  */
 export function AgentHouse({
   userName,
+  userPicture = null,
   agents,
   sandboxes,
   palette,
@@ -305,7 +307,6 @@ export function AgentHouse({
   });
 
   const renderAgentSprite = (agent: Agent, index: number, compact = false) => {
-    const variant = agent.profile.sprite ?? DEFAULT_AGENT_SPRITE;
     const isSelected = selectedAgentId === agent.id;
     const searchState = isSearching ? (matchedIds.has(agent.id) ? "match" : "dimmed") : undefined;
     const permCount = combineAgentPermissions(agent).length;
@@ -325,13 +326,14 @@ export function AgentHouse({
       >
         <span className="house-agent-glow" aria-hidden="true" />
         <span className="house-agent-shadow" aria-hidden="true" />
-        <img
+        <PictureAvatar
+          picture={agent.picture}
+          palette={palette}
+          fallbackName={agent.name}
+          size={compact ? "sm" : "md"}
           className="house-agent-sprite"
-          src={sootSrc(palette, variant)}
-          srcSet={sootSrcSet(palette, variant)}
-          sizes={compact ? "48px" : "62px"}
-          alt=""
-          style={{ animationDelay: `${bobDelay}s` }}
+          imgClassName="house-agent-sprite"
+          bobDelaySec={bobDelay}
         />
         <span className="house-agent-plate">
           <span className="house-agent-name-row">
@@ -365,7 +367,11 @@ export function AgentHouse({
               </button>
               <span className="profile-divider" aria-hidden="true" />
               <span className="profile-identity">
-                <span className="profile-identity-dot" aria-hidden="true" />
+                {userPicture ? (
+                  <PictureAvatar picture={userPicture} palette={palette} size="xs" />
+                ) : (
+                  <span className="profile-identity-dot" aria-hidden="true" />
+                )}
                 <span>{houseHeading}</span>
               </span>
             </div>

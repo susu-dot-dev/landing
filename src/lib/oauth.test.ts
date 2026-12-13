@@ -37,7 +37,8 @@ test("classifyConsentError maps status and code", () => {
   expect(classifyConsentError(400, "invalid_oauth_request")).toBe("invalid_request");
   expect(classifyConsentError(400, "invalid_consent")).toBe("invalid_consent");
   expect(classifyConsentError(400, "invalid_agent_name")).toBe("invalid_agent_name");
-  expect(classifyConsentError(400, "invalid_agent_profile")).toBe("invalid_agent_profile");
+  expect(classifyConsentError(400, "invalid_picture")).toBe("invalid_picture");
+  expect(classifyConsentError(404, "picture_not_found")).toBe("picture_not_found");
   expect(classifyConsentError(400, "invalid_scope")).toBe("invalid_scope");
   expect(classifyConsentError(400, "invalid_app_scopes")).toBe("invalid_app_scopes");
   expect(classifyConsentError(409, "other")).toBe("unknown");
@@ -90,7 +91,7 @@ describe("submitConsent", () => {
         {
           new: {
             name: "Claude Code",
-            profile: { sprite: "courier" },
+            picture: "sprite:courier",
             scopes: ["agent:read"],
             appScopes: ["pages:read", "pages:write"],
           },
@@ -107,7 +108,7 @@ describe("submitConsent", () => {
       agent: {
         new: {
           name: "Claude Code",
-          profile: { sprite: "courier" },
+          picture: "sprite:courier",
           scopes: ["agent:read"],
           appScopes: ["pages:read", "pages:write"],
         },
@@ -158,6 +159,14 @@ describe("submitConsent", () => {
     expect(await err(400, "invalid_agent_name")).toEqual({
       ok: false,
       code: "invalid_agent_name",
+    });
+    expect(await err(400, "invalid_picture")).toEqual({
+      ok: false,
+      code: "invalid_picture",
+    });
+    expect(await err(404, "picture_not_found")).toEqual({
+      ok: false,
+      code: "picture_not_found",
     });
     expect(await err(400, "invalid_scope")).toEqual({ ok: false, code: "invalid_scope" });
     expect(await err(400, "invalid_app_scopes")).toEqual({

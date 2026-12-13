@@ -71,6 +71,8 @@ test("exports expected defaults, scopes, and error messages", () => {
     "directory:read",
     "member:read",
     "member:update",
+    "profile:read",
+    "profile:update",
   ];
   expect(USER_KEY_SCOPES.map((s) => s.id)).toEqual(expectedScopes);
   for (const scope of USER_KEY_SCOPES) {
@@ -102,6 +104,7 @@ test("exports expected defaults, scopes, and error messages", () => {
     "org:read",
     "directory:read",
     "member:read",
+    "profile:read",
   ]);
   expect(KEY_SCOPE_PRESETS[2]?.scopes).toEqual([DEFAULT_ADMIN_KEY_SCOPE]);
   for (const preset of KEY_SCOPE_PRESETS) {
