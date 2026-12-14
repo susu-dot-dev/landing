@@ -729,8 +729,12 @@ export function ProfileMap({
           <header className="profile-toolbar">
             <div className="profile-toolbar-row">
               <div className="profile-toolbar-left">
-                <a href={APP_URL} className="profile-back-link" aria-label="Back to app.susu.dev">
-                  ← Back to app
+                <a
+                  href={APP_URL}
+                  className="profile-back-link"
+                  aria-label="Back to studio (app.susu.dev)"
+                >
+                  ← Back to studio
                 </a>
               </div>
 

@@ -49,12 +49,13 @@ export const REGISTER_ERROR_MESSAGES: Record<RegisterErrorCode, string> = {
  */
 export const CONSENT_ERROR_MESSAGES: Record<ConsentErrorCode, string> = {
   unauthenticated: "Your session ended. Sign in again to continue.",
-  agent_limit_reached: "We couldn't complete this sign-in. Go back to Pages and start again.",
-  agent_not_found: "We couldn't complete this sign-in. Go back to Pages and start again.",
-  consent_replayed: "This sign-in was already used. Go back to Pages and start signing in again.",
+  agent_limit_reached: "We couldn't complete this sign-in. Go back to the studio and start again.",
+  agent_not_found: "We couldn't complete this sign-in. Go back to the studio and start again.",
+  consent_replayed:
+    "This sign-in was already used. Go back to the studio and start signing in again.",
   invalid_request:
-    "This sign-in link is invalid or has expired (they last 10 minutes). Go back to Pages and start again.",
-  invalid_consent: "We couldn't complete this sign-in. Go back to Pages and start again.",
+    "This sign-in link is invalid or has expired (they last 10 minutes). Go back to the studio and start again.",
+  invalid_consent: "We couldn't complete this sign-in. Go back to the studio and start again.",
   invalid_agent_name: "Please enter a shorter, plain agent name without invisible characters.",
   invalid_picture:
     "The selected picture isn't valid. Pick another illustration, initials, or photo and try again.",

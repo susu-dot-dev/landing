@@ -162,6 +162,7 @@ export function InkSheetPage({
   description,
   soot,
   heroMedia,
+  topbarAction,
   wide,
   children,
 }: {
@@ -171,6 +172,7 @@ export function InkSheetPage({
   description?: string;
   soot?: SootVariant;
   heroMedia?: ReactNode;
+  topbarAction?: ReactNode;
   wide?: boolean;
   children: ReactNode;
 }) {
@@ -191,6 +193,7 @@ export function InkSheetPage({
                     <span className="landing-dialog-seal" />
                     susu.dev
                   </span>
+                  {topbarAction}
                 </div>
                 <div
                   className="landing-dialog-hero"

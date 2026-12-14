@@ -159,7 +159,7 @@ export function OAuthLogin() {
     }
   };
 
-  const app = appName ?? "Pages";
+  const app = appName ?? "the studio";
   const signedOut = state.kind === "signin";
   const isError = state.kind === "error" || state.kind === "missing";
 
