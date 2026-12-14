@@ -236,7 +236,7 @@ test("renders map stage with top bar, Susu Harbor pin, active keys, and back lin
 
   expect(createMap).toHaveBeenCalledTimes(1);
   expect(fakeMap.resize).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole("link", { name: /Back to app\.susu\.dev/ })).toHaveAttribute(
+  expect(screen.getByRole("link", { name: /Back to studio \(app\.susu\.dev\)/ })).toHaveAttribute(
     "href",
     expect.stringMatching(/^https?:\/\//),
   );

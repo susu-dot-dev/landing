@@ -24,6 +24,7 @@ function FakeDialog(props: DialogProps) {
 
 const mocks = rs.hoisted(() => ({
   fetchSession: rs.fn(),
+  logout: rs.fn(),
   submitConsent: rs.fn(),
   fetchOAuthRequest: rs.fn(),
   listAllAgents: rs.fn(),
@@ -31,7 +32,7 @@ const mocks = rs.hoisted(() => ({
   uploadLibraryPicture: rs.fn(),
 }));
 
-rs.mock("@/lib/session", () => ({ fetchSession: mocks.fetchSession }));
+rs.mock("@/lib/session", () => ({ fetchSession: mocks.fetchSession, logout: mocks.logout }));
 rs.mock("@/lib/login", () => ({ login: rs.fn() }));
 rs.mock("@/lib/oauth", () => ({
   ...actualOAuth,
@@ -140,7 +141,7 @@ test("when GET /api/oauth/request fails it shows an invalid_request error and cl
 });
 
 test("signed-out flow opens login dialog, supports register, and loads agents after sign-in", async () => {
-  mocks.fetchSession.mockResolvedValue(null);
+  mocks.fetchSession.mockResolvedValueOnce(null).mockResolvedValueOnce(SESSION);
   mocks.listAllAgents.mockResolvedValue({ ok: true, data: [ACTIVE_AGENT] });
   renderAt("/oauth/consent?request=sealed");
 
@@ -269,7 +270,8 @@ test("create new agent with standard and read-only presets partitions scopes and
   expect(mocks.submitConsent).not.toHaveBeenCalled();
 
   // Overlong name validation
-  await userEvent.type(nameInput, "a".repeat(257));
+  await userEvent.click(nameInput);
+  await userEvent.paste("a".repeat(257));
   expect(
     screen.getByText("Please enter a shorter, plain agent name without invisible characters."),
   ).toBeInTheDocument();
@@ -568,4 +570,71 @@ test("staged photo upload failure during consent create surfaces error or prompt
   await userEvent.click(screen.getByRole("button", { name: "Approve" }));
   view.unmount();
   resolveUpload({ ok: false, code: "unavailable" });
+});
+
+test("shows signed-in identity and supports switching accounts without detracting from consent", async () => {
+  mocks.fetchOAuthRequest.mockResolvedValue(REQUEST_VIEW);
+  mocks.fetchSession.mockResolvedValueOnce({ ...SESSION, picture: null }).mockResolvedValueOnce({
+    userId: "u-2",
+    orgId: "o-2",
+    name: "Grace",
+    email: "grace@example.com",
+    emailVerified: true,
+    picture: null,
+  });
+  mocks.listAllAgents
+    .mockResolvedValueOnce({ ok: true, data: [ACTIVE_AGENT] })
+    .mockResolvedValueOnce({ ok: true, data: [BARE_AGENT] });
+  mocks.logout.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+
+  renderAt("/oauth/consent?request=sealed");
+  await screen.findByRole("button", { name: "Approve" });
+  expect(screen.getByText("Ada")).toBeInTheDocument();
+
+  // Logout failure keeps the user on the consent screen with an error alert.
+  await userEvent.click(screen.getByRole("button", { name: "Switch account" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Couldn't sign out to switch accounts. Please try again.",
+  );
+
+  // Successful logout opens sign-in; signing in as Grace reloads identity and agents.
+  await userEvent.click(screen.getByRole("button", { name: "Switch account" }));
+  expect(await screen.findByRole("dialog", { name: "dialog-login" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "finish sign-in" }));
+  await screen.findByText("Grace");
+  expect(screen.getByText("Minimal Bot")).toBeInTheDocument();
+});
+
+test("switch account guards unmount during logout", async () => {
+  mocks.fetchOAuthRequest.mockResolvedValue(REQUEST_VIEW);
+  mocks.fetchSession.mockResolvedValueOnce({ ...SESSION, name: null, email: null, picture: null });
+  mocks.listAllAgents.mockResolvedValueOnce({ ok: true, data: [ACTIVE_AGENT] });
+  const pendingLogout = deferred<boolean>();
+  mocks.logout.mockReturnValueOnce(pendingLogout.promise);
+
+  const view = renderAt("/oauth/consent?request=sealed");
+  await screen.findByRole("button", { name: "Approve" });
+  expect(screen.getByText("Signed in")).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole("button", { name: "Switch account" }));
+  expect(screen.getByRole("button", { name: "Switching…" })).toBeDisabled();
+  view.unmount();
+  await act(async () => pendingLogout.resolve(true));
+
+  // Unmount while refreshing session after sign-in.
+  const pendingSession = deferred<typeof SESSION | null>();
+  mocks.fetchSession.mockResolvedValueOnce(null).mockReturnValueOnce(pendingSession.promise);
+  mocks.listAllAgents.mockResolvedValueOnce({ ok: true, data: [] });
+  const second = renderAt("/oauth/consent?request=sealed");
+  await screen.findByRole("dialog", { name: "dialog-login" });
+  await userEvent.click(screen.getByRole("button", { name: "finish sign-in" }));
+  second.unmount();
+  await act(async () => pendingSession.resolve(SESSION));
+
+  // If fetchSession returns null after sign-in, return to sign-in without loading agents.
+  mocks.fetchSession.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+  renderAt("/oauth/consent?request=sealed");
+  await screen.findByRole("dialog", { name: "dialog-login" });
+  await userEvent.click(screen.getByRole("button", { name: "finish sign-in" }));
+  expect(await screen.findByRole("dialog", { name: "dialog-login" })).toBeInTheDocument();
 });

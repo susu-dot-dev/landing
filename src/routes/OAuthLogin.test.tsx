@@ -156,7 +156,7 @@ test("cancelling when a session exists sends approve: false and follows access_d
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(assign).toHaveBeenCalledWith(denied));
   expect(mocks.submitConsent.mock.calls[0]?.slice(0, 2)).toEqual(["sealed", false]);
-  expect(screen.getByText("Cancelling sign-in to Pages…")).toBeInTheDocument();
+  expect(screen.getByText("Cancelling sign-in to the studio…")).toBeInTheDocument();
 });
 
 test("cancel with no session explains that nothing was sent", async () => {
@@ -175,13 +175,13 @@ test("while the call is in flight there is nothing to press, so no second call i
   mocks.submitConsent.mockReturnValue(pending.promise);
   renderAt("/oauth/login?request=sealed");
 
-  expect(await screen.findByText("Signing you in to Pages…")).toBeInTheDocument();
+  expect(await screen.findByText("Signing you in to the studio…")).toBeInTheDocument();
   expect(screen.queryByRole("button")).not.toBeInTheDocument();
   expect(mocks.submitConsent).toHaveBeenCalledTimes(1);
 
   await act(async () => pending.resolve({ ok: true, redirect: REDIRECT }));
   expect(assign).toHaveBeenCalledWith(REDIRECT);
-  expect(screen.getByText("Signing you in to Pages…")).toBeInTheDocument();
+  expect(screen.getByText("Signing you in to the studio…")).toBeInTheDocument();
   expect(mocks.submitConsent).toHaveBeenCalledTimes(1);
 });
 
@@ -247,7 +247,7 @@ test("unmounting while the consent call is in flight does not navigate", async (
   mocks.fetchSession.mockResolvedValue({ userId: "u", role: "member" });
   mocks.submitConsent.mockReturnValue(pending.promise);
   const { unmount } = renderAt("/oauth/login?request=sealed");
-  await screen.findByText("Signing you in to Pages…");
+  await screen.findByText("Signing you in to the studio…");
   unmount();
   await act(async () => pending.resolve({ ok: true, redirect: REDIRECT }));
   expect(assign).not.toHaveBeenCalled();

@@ -33,6 +33,35 @@ const defaultCreateCityscape: CityscapeFactory = (canvas, options) =>
 const defaultCreateLettering: LetteringFactory = (canvas, options) =>
   new IllustratorLettering(canvas, options);
 
+function WaterButtonContent({ label }: { label: string }) {
+  return (
+    <>
+      <svg
+        className="btn-ink-frame"
+        viewBox="0 0 240 68"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <path
+          className="frame-outer"
+          d="M 22 10 C 70 8, 170 8, 218 10 C 228 11, 232 21, 232 34 C 232 47, 228 57, 218 58 C 170 60, 70 60, 22 58 C 12 57, 8 47, 8 34 C 8 21, 12 11, 22 10 Z"
+        />
+      </svg>
+      <span className="btn-seal" aria-hidden="true" />
+      <span className="btn-label">{label}</span>
+    </>
+  );
+}
+
+export interface LandingSignedInState {
+  account: { name: string | null; email: string | null };
+  studioHref: string;
+  loggingOut?: boolean;
+  logoutError?: string | null;
+  onLogout?: () => void;
+  onOpenProfile?: () => void;
+}
+
 export interface LandingStageProps {
   createCityscape?: CityscapeFactory;
   createLettering?: LetteringFactory;
@@ -43,6 +72,8 @@ export interface LandingStageProps {
   initialRegisterCode?: string | null;
   /** Called when the dialog closes so callers can clear a consumed deep-link code. */
   onRegisterCodeCleared?: () => void;
+  /** Signed-in controls shown in place of Sign in / Register when a session is active. */
+  signedIn?: LandingSignedInState | null;
 }
 
 export function LandingStage({
@@ -53,6 +84,7 @@ export function LandingStage({
   redrawIntervalMs = DEFAULT_REDRAW_INTERVAL_MS,
   initialRegisterCode = null,
   onRegisterCodeCleared,
+  signedIn = null,
 }: LandingStageProps) {
   const [palette, setPalette] = useState<PaletteKey>(() => resolveInitialPalette(initialPalette));
   const [isLoginOpen, setIsLoginOpen] = useState(initialRegisterCode !== null);
@@ -234,42 +266,83 @@ export function LandingStage({
           </div>
         </div>
 
-        {/* Water zone: Floating hand-inked Login button */}
+        {/* Water zone: Floating hand-inked primary action */}
         <div className="water-action-zone">
           <div className="water-login-wrap">
-            <button
-              ref={loginTriggerRef}
-              type="button"
-              className="water-login-btn"
-              aria-haspopup="dialog"
-              onClick={handleOpenLogin}
-            >
-              <svg
-                className="btn-ink-frame"
-                viewBox="0 0 240 68"
-                preserveAspectRatio="none"
-                aria-hidden="true"
-              >
-                <path
-                  className="frame-outer"
-                  d="M 22 10 C 70 8, 170 8, 218 10 C 228 11, 232 21, 232 34 C 232 47, 228 57, 218 58 C 170 60, 70 60, 22 58 C 12 57, 8 47, 8 34 C 8 21, 12 11, 22 10 Z"
-                />
-              </svg>
-              <span className="btn-seal" aria-hidden="true" />
-              <span className="btn-label">Sign in</span>
-            </button>
-            <p className="auth-register-prompt">
-              New here?{" "}
-              <button
-                ref={registerTriggerRef}
-                type="button"
-                className="auth-register-link"
-                aria-haspopup="dialog"
-                onClick={handleOpenRegister}
-              >
-                Register
-              </button>
-            </p>
+            {signedIn ? (
+              <>
+                <a href={signedIn.studioHref} className="water-login-btn">
+                  <WaterButtonContent label="Open studio" />
+                </a>
+                <p className="auth-register-prompt">
+                  {signedIn.account.name || signedIn.account.email ? (
+                    <>
+                      Welcome back,{" "}
+                      <span className="auth-signed-in-name">
+                        {signedIn.account.name ?? signedIn.account.email}
+                      </span>
+                    </>
+                  ) : (
+                    "Welcome back"
+                  )}
+                  {" · "}
+                  <a
+                    href="/profile"
+                    className="auth-register-link"
+                    onClick={(event) => {
+                      if (signedIn.onOpenProfile) {
+                        event.preventDefault();
+                        signedIn.onOpenProfile();
+                      }
+                    }}
+                  >
+                    Profile
+                  </a>
+                  {signedIn.onLogout && (
+                    <>
+                      {" · "}
+                      <button
+                        type="button"
+                        className="auth-register-link"
+                        disabled={signedIn.loggingOut}
+                        onClick={signedIn.onLogout}
+                      >
+                        {signedIn.loggingOut ? "Signing out…" : "Sign out"}
+                      </button>
+                    </>
+                  )}
+                </p>
+                {signedIn.logoutError && (
+                  <p role="alert" className="auth-register-prompt">
+                    {signedIn.logoutError}
+                  </p>
+                )}
+              </>
+            ) : (
+              <>
+                <button
+                  ref={loginTriggerRef}
+                  type="button"
+                  className="water-login-btn"
+                  aria-haspopup="dialog"
+                  onClick={handleOpenLogin}
+                >
+                  <WaterButtonContent label="Sign in" />
+                </button>
+                <p className="auth-register-prompt">
+                  New here?{" "}
+                  <button
+                    ref={registerTriggerRef}
+                    type="button"
+                    className="auth-register-link"
+                    aria-haspopup="dialog"
+                    onClick={handleOpenRegister}
+                  >
+                    Register
+                  </button>
+                </p>
+              </>
+            )}
           </div>
         </div>
       </main>

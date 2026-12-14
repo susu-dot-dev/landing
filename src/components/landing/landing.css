@@ -261,12 +261,13 @@
 
 .water-login-btn {
   position: relative;
-  width: 214px;
+  min-width: 214px;
   height: 60px;
-  padding: 0;
+  padding: 0 32px;
   border: none;
   background: transparent;
   color: var(--water-btn-ink);
+  text-decoration: none;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -359,6 +360,9 @@
 .auth-register-prompt {
   position: relative;
   margin: 0;
+  max-width: calc(100vw - 32px);
+  text-align: center;
+  line-height: 1.5;
   color: #f6efe2;
   font-family: var(--font-editorial);
   font-size: 1rem;
@@ -456,8 +460,10 @@
 
 .landing-dialog-topbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 6px 12px;
   padding: 20px 24px 0 32px;
 }
 

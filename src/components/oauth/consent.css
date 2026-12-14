@@ -1,6 +1,60 @@
 /* OAuth consent screen: request summary, agent picker, unified permissions, and sprite strip.
    Inherits all palette custom properties from .landing-stage. */
 
+.consent-account-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--sheet-muted);
+}
+
+.consent-account-name {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--sheet-ink);
+}
+
+@media (max-width: 480px) {
+  .consent-account-name {
+    max-width: 112px;
+  }
+}
+
+.consent-account-sep {
+  color: var(--sheet-muted);
+  opacity: 0.65;
+}
+
+.consent-switch-account {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--sheet-muted);
+  font-family: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.16s ease;
+}
+
+.consent-switch-account:hover:not(:disabled),
+.consent-switch-account:focus-visible {
+  color: var(--accent);
+}
+
+.consent-switch-account:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
 .consent-request-card {
   display: flex;
   flex-direction: column;

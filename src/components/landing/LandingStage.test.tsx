@@ -454,3 +454,54 @@ test("LandingStage opens the register dialog from the Register link and restores
   fireEvent.keyDown(screen.getByRole("dialog", { name: "Welcome to susu.dev" }), { key: "Escape" });
   expect(document.activeElement).toBe(register);
 });
+
+test("LandingStage renders Open studio, Profile link, and Sign out when signed in", async () => {
+  const mocks = createMockFactories();
+  const onLogout = rs.fn();
+  const onOpenProfile = rs.fn();
+  const { rerender } = render(
+    <LandingStage
+      createCityscape={mocks.createCityscape}
+      createLettering={mocks.createLettering}
+      signedIn={{
+        account: { name: null, email: "ada@example.com" },
+        studioHref: "http://localhost:9894/api/auth/login",
+        onLogout,
+        onOpenProfile,
+      }}
+    />,
+  );
+
+  expect(screen.getByRole("link", { name: "Open studio" })).toHaveAttribute(
+    "href",
+    "http://localhost:9894/api/auth/login",
+  );
+  expect(screen.getByText(/Welcome back,/)).toHaveTextContent("Welcome back, ada@example.com");
+
+  await userEvent.click(screen.getByRole("link", { name: "Profile" }));
+  expect(onOpenProfile).toHaveBeenCalledTimes(1);
+
+  await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  expect(onLogout).toHaveBeenCalledTimes(1);
+
+  rerender(
+    <LandingStage
+      createCityscape={mocks.createCityscape}
+      createLettering={mocks.createLettering}
+      signedIn={{
+        account: { name: null, email: null },
+        studioHref: "http://localhost:9894/api/auth/login",
+        loggingOut: true,
+        logoutError: "Couldn't sign out. Please try again.",
+        onLogout,
+      }}
+    />,
+  );
+  expect(screen.getByText(/Welcome back/)).toHaveTextContent(
+    "Welcome back · Profile · Signing out…",
+  );
+  expect(screen.getByRole("button", { name: "Signing out…" })).toBeDisabled();
+  expect(screen.getByRole("alert")).toHaveTextContent("Couldn't sign out. Please try again.");
+  // Clicking Profile without onOpenProfile does not throw.
+  fireEvent.click(screen.getByRole("link", { name: "Profile" }));
+});

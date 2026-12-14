@@ -16,6 +16,7 @@ import {
   resolvePictureSelection,
   shufflePictureSelection,
 } from "@/components/profile/PicturePicker";
+import { useSession } from "@/hooks/useSession";
 import {
   AGENT_PERMISSION_GROUPS,
   AGENT_PERMISSIONS,
@@ -142,6 +143,15 @@ export function OAuthConsent() {
     request === null ? { kind: "missing" } : { kind: "checking" },
   );
   const [requestView, setRequestView] = useState<OAuthRequestView | null>(null);
+  const {
+    session,
+    signingOut: switchingAccount,
+    signOutError,
+    refresh: refreshSession,
+    signOut,
+    clearSession,
+    clearSignOutError,
+  } = useSession();
   const [agents, setAgents] = useState<Agent[]>([]);
   const [agentsLoadFailed, setAgentsLoadFailed] = useState(false);
 
@@ -180,6 +190,11 @@ export function OAuthConsent() {
     if (request !== null) savePendingRequest(request);
   }, [request]);
 
+  const handleUnauthenticated = useCallback(() => {
+    clearSession();
+    setState(SIGN_IN);
+  }, [clearSession]);
+
   const loadAgents = useCallback(async () => {
     setState({ kind: "loading_agents" });
     setAgentsLoadFailed(false);
@@ -188,7 +203,7 @@ export function OAuthConsent() {
 
     if (!result.ok) {
       if (result.code === "unauthenticated") {
-        setState(SIGN_IN);
+        handleUnauthenticated();
         return;
       }
       setAgents([]);
@@ -210,12 +225,12 @@ export function OAuthConsent() {
       setSelectedAgentId(null);
     }
     setState({ kind: "ready" });
-  }, []);
+  }, [handleUnauthenticated]);
 
   useEffect(() => {
     if (request === null) return;
     let cancelled = false;
-    void Promise.all([fetchOAuthRequest(request), fetchSession()]).then(([view, session]) => {
+    void Promise.all([fetchOAuthRequest(request), refreshSession()]).then(([view, nextSession]) => {
       if (cancelled) return;
       if (!view) {
         clearPendingRequest();
@@ -225,16 +240,16 @@ export function OAuthConsent() {
       setRequestView(view);
       setNewName(defaultAgentName(view));
       setSelectedPermissions(resolveStandardPermissions(view.scopes));
-      if (session) {
+      if (nextSession) {
         void loadAgents();
       } else {
-        setState(SIGN_IN);
+        handleUnauthenticated();
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [request, loadAgents]);
+  }, [request, refreshSession, loadAgents, handleUnauthenticated]);
 
   const answer = useCallback(
     async (approve: boolean, agent?: ConsentAgentChoice) => {
@@ -255,7 +270,7 @@ export function OAuthConsent() {
 
       if (result.code === "unauthenticated") {
         answeringRef.current = false;
-        setState(SIGN_IN);
+        handleUnauthenticated();
         return;
       }
 
@@ -269,7 +284,7 @@ export function OAuthConsent() {
       setSubmitError(AGENT_CONSENT_ERROR_MESSAGES[result.code]);
       setState({ kind: "ready" });
     },
-    [request],
+    [request, handleUnauthenticated],
   );
 
   const cancelSignedOut = async () => {
@@ -322,7 +337,7 @@ export function OAuthConsent() {
     setSubmitting(false);
     if (!resolved.ok) {
       if (resolved.code === "unauthenticated") {
-        setState(SIGN_IN);
+        handleUnauthenticated();
         return;
       }
       setSubmitError(PICTURE_LIBRARY_ERROR_MESSAGES[resolved.code]);
@@ -369,7 +384,27 @@ export function OAuthConsent() {
   const app = requestView?.clientName ?? requestView?.clientHost ?? "this app";
   const signedOut = state.kind === "signin";
   const isError = state.kind === "error" || state.kind === "missing";
-  const handleUnauthenticated = useCallback(() => setState(SIGN_IN), []);
+
+  const handleSwitchAccount = async () => {
+    setSubmitError(null);
+    const ok = await signOut("Couldn't sign out to switch accounts. Please try again.");
+    if (!mountedRef.current || !ok) return;
+    setAgents([]);
+    setSelectedAgentId(null);
+    setState(SIGN_IN);
+  };
+
+  const handleSignedIn = async () => {
+    clearSignOutError();
+    setState({ kind: "loading_agents" });
+    const nextSession = await refreshSession();
+    if (!mountedRef.current) return;
+    if (!nextSession) {
+      handleUnauthenticated();
+      return;
+    }
+    await loadAgents();
+  };
 
   const showNameHint = submitAttempted && pickerMode === "create" && !isValidAgentName(newName);
 
@@ -423,11 +458,39 @@ export function OAuthConsent() {
     selectedPermissions.includes(p.id),
   ).length;
 
+  const signedInAccountLabel = session?.name ?? session?.email ?? "Signed in";
+  const topbarAction =
+    session && (state.kind === "ready" || state.kind === "loading_agents") ? (
+      <div className="consent-account-chip">
+        <PictureAvatar
+          picture={session.picture}
+          palette={palette}
+          fallbackName={signedInAccountLabel}
+          size="xs"
+        />
+        <span className="consent-account-name" title={session.email ?? signedInAccountLabel}>
+          {signedInAccountLabel}
+        </span>
+        <span className="consent-account-sep" aria-hidden="true">
+          ·
+        </span>
+        <button
+          type="button"
+          className="consent-switch-account"
+          disabled={switchingAccount || submitting}
+          onClick={() => void handleSwitchAccount()}
+        >
+          {switchingAccount ? "Switching…" : "Switch account"}
+        </button>
+      </div>
+    ) : undefined;
+
   return (
     <InkSheetPage
       initialPalette={palette}
       title={sheetTitle}
       description={sheetDescription}
+      topbarAction={topbarAction}
       heroMedia={
         <PictureAvatar
           picture={heroPicture}
@@ -782,9 +845,9 @@ export function OAuthConsent() {
               </>
             )}
 
-            {submitError && (
+            {(submitError ?? signOutError) && (
               <p role="alert" className="landing-dialog-alert">
-                {submitError}
+                {submitError ?? signOutError}
               </p>
             )}
 
@@ -824,7 +887,7 @@ export function OAuthConsent() {
         open={signedOut && state.dialog}
         mode={signedOut ? state.mode : "login"}
         onClose={() => setState({ kind: "signin", mode: "login", dialog: false })}
-        onSignedIn={() => void loadAgents()}
+        onSignedIn={() => void handleSignedIn()}
       />
     </InkSheetPage>
   );
