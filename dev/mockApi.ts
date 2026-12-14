@@ -667,6 +667,24 @@ export function mockApiMiddleware(
     return;
   }
 
+  const agentGetMatch = /^\/api\/agent\/([^/]+)$/.exec(path);
+  if (agentGetMatch && method === "GET") {
+    if (scenario === "signed-out") {
+      sendJson(res, 401, { error: { code: "unauthenticated" } });
+    } else if (scenario === "agents-error") {
+      sendJson(res, 500, { error: { code: "unavailable" } });
+    } else {
+      const agentId = decodeURIComponent(agentGetMatch[1] ?? "");
+      const found = mockAgents.find((agent) => agent.id === agentId);
+      if (!found) {
+        sendJson(res, 404, { error: { code: "agent_not_found" } });
+      } else {
+        sendJson(res, 200, found);
+      }
+    }
+    return;
+  }
+
   if (path === "/api/agent" && method === "POST") {
     if (scenario === "signed-out") {
       sendJson(res, 401, { error: { code: "unauthenticated" } });
@@ -1104,9 +1122,9 @@ export function mockApiMiddleware(
               org: "Acme Studio",
             },
         requester: {
-          credentialKind: isSealed ? "oauth_token" : "api_key",
+          credentialKind: isSealed ? "oauth_access" : "api_key",
           credentialId: "0196a3e8-4f10-7000-8b2a-9c0011223344",
-          agentId: "0196a3e1-2200-7000-8000-0000000000ab",
+          agentId: "ag_demo_1",
           ip: "203.0.113.7",
           userAgent: "susu-cli/0.4.2 (darwin; arm64)",
           country: "US",

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, rs, test } from "@rstest/core";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { RouterProvider } from "react-router";
+import * as actualAgents from "@/lib/agents" with { rstest: "importActual" };
 import * as actualApprovals from "@/lib/approvals" with { rstest: "importActual" };
 import * as actualCliLoopback from "@/lib/cliLoopback" with { rstest: "importActual" };
 import { createTestRouter } from "@/router";
@@ -22,11 +23,17 @@ function FakeDialog(props: DialogProps) {
 }
 
 const mocks = rs.hoisted(() => ({
-  fetchApproval: rs.fn(),
-  approveApproval: rs.fn(),
-  rejectApproval: rs.fn(),
-  checkCliSealingKey: rs.fn(),
-  reportCliApprovalResult: rs.fn(),
+  fetchApproval: rs.fn<typeof actualApprovals.fetchApproval>(),
+  approveApproval: rs.fn<typeof actualApprovals.approveApproval>(),
+  rejectApproval: rs.fn<typeof actualApprovals.rejectApproval>(),
+  checkCliSealingKey: rs.fn<typeof actualCliLoopback.checkCliSealingKey>(),
+  reportCliApprovalResult: rs.fn<typeof actualCliLoopback.reportCliApprovalResult>(),
+  getAgent: rs.fn<typeof actualAgents.getAgent>(),
+}));
+
+rs.mock("@/lib/agents", () => ({
+  ...actualAgents,
+  getAgent: mocks.getAgent,
 }));
 
 rs.mock("@/lib/approvals", () => ({
@@ -98,6 +105,8 @@ beforeEach(() => {
   mocks.rejectApproval.mockReset();
   mocks.checkCliSealingKey.mockReset();
   mocks.reportCliApprovalResult.mockReset();
+  mocks.getAgent.mockReset();
+  mocks.getAgent.mockResolvedValue({ ok: false, code: "agent_not_found" });
 });
 
 afterEach(() => {
@@ -145,6 +154,164 @@ test("renders pending approval with Approve action H1, action H2, permanent cue,
   expect(screen.getByText("apr_1")).toBeInTheDocument();
   expect(screen.getByText("key_123")).toBeInTheDocument();
   expect(screen.getByText("ag_123")).toBeInTheDocument();
+});
+
+test("resolves agent name via getAgent for oauth_access and falls back gracefully on lookup failure", async () => {
+  mocks.fetchApproval
+    .mockResolvedValueOnce({
+      ok: true,
+      data: {
+        ...PENDING_APPROVAL,
+        requester: {
+          credentialKind: "oauth_access",
+          credentialId: "tok_1",
+          agentId: "ag_1",
+          country: "TW",
+        },
+      },
+    })
+    .mockResolvedValueOnce({
+      ok: true,
+      data: {
+        ...PENDING_APPROVAL,
+        requester: {
+          credentialKind: "oauth_access",
+          credentialId: "tok_2",
+          agentId: "ag_2",
+          country: "TW",
+        },
+      },
+    });
+
+  mocks.getAgent
+    .mockResolvedValueOnce({
+      ok: true,
+      data: {
+        id: "ag_1",
+        name: "claude-code",
+        scopes: [],
+        appScopes: [],
+        status: "active",
+        createdAt: NOW_SEC - 100,
+        labels: [],
+      },
+    })
+    .mockResolvedValueOnce({ ok: false, code: "unavailable" });
+
+  const first = renderApprove("/approve/apr_1");
+  expect(await screen.findByText("Agent: claude-code")).toBeInTheDocument();
+  expect(mocks.getAgent).toHaveBeenCalledWith("ag_1");
+  expect(screen.getByText("Connected app")).toBeInTheDocument();
+  expect(screen.getByText("TW")).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      'Agent "claude-code" is requesting to delete a user account. Check the details below, then approve to continue.',
+    ),
+  ).toBeInTheDocument();
+  first.unmount();
+
+  renderApprove("/approve/apr_2");
+  expect(await screen.findByText("Delete user account")).toBeInTheDocument();
+  expect(mocks.getAgent).toHaveBeenCalledWith("ag_2");
+  expect(screen.queryByText(/Agent:/)).not.toBeInTheDocument();
+  expect(screen.getByText("Connected app")).toBeInTheDocument();
+});
+
+test("falls back without agent name if getAgent times out, then updates if it resolves later", async () => {
+  rs.useFakeTimers({ now: NOW_MS });
+  let resolveSlow!: (v: actualAgents.AgentResult<actualAgents.Agent>) => void;
+  mocks.fetchApproval.mockResolvedValueOnce({
+    ok: true,
+    data: {
+      ...PENDING_APPROVAL,
+      requester: {
+        credentialKind: "oauth_access",
+        credentialId: "tok_1",
+        agentId: "ag_slow",
+        country: "TW",
+      },
+    },
+  });
+  mocks.getAgent.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveSlow = resolve;
+      }),
+  );
+
+  renderApprove("/approve/apr_slow");
+  await act(async () => {
+    await rs.advanceTimersByTimeAsync(1000);
+  });
+
+  expect(screen.getByText("Delete user account")).toBeInTheDocument();
+  expect(screen.queryByText(/Agent:/)).not.toBeInTheDocument();
+  expect(screen.getByText("Connected app")).toBeInTheDocument();
+
+  await act(async () => {
+    resolveSlow({
+      ok: true,
+      data: {
+        id: "ag_slow",
+        name: "claude-code",
+        scopes: [],
+        appScopes: [],
+        status: "active",
+        createdAt: NOW_SEC - 100,
+        labels: [],
+      },
+    });
+  });
+
+  expect(screen.getByText("Agent: claude-code")).toBeInTheDocument();
+});
+
+test("ignores getAgent completion if unmounted mid-lookup or after timeout", async () => {
+  rs.useFakeTimers({ now: NOW_MS });
+  let resolveLookup!: (v: actualAgents.AgentResult<actualAgents.Agent>) => void;
+  mocks.fetchApproval.mockResolvedValueOnce({ ok: true, data: PENDING_APPROVAL });
+  mocks.getAgent.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveLookup = resolve;
+      }),
+  );
+
+  const view = renderApprove("/approve/apr_unmount");
+  await act(async () => {
+    await rs.advanceTimersByTimeAsync(1000);
+  });
+  view.unmount();
+  await act(async () => {
+    resolveLookup({
+      ok: true,
+      data: {
+        id: "ag_123",
+        name: "claude-code",
+        scopes: [],
+        appScopes: [],
+        status: "active",
+        createdAt: NOW_SEC - 100,
+        labels: [],
+      },
+    });
+  });
+
+  let resolveMid!: (v: actualAgents.AgentResult<actualAgents.Agent>) => void;
+  mocks.fetchApproval.mockResolvedValueOnce({ ok: true, data: PENDING_APPROVAL });
+  mocks.getAgent.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveMid = resolve;
+      }),
+  );
+
+  const midView = renderApprove("/approve/apr_unmount_mid");
+  await act(async () => {
+    await Promise.resolve();
+  });
+  midView.unmount();
+  resolveMid({ ok: false, code: "unavailable" });
 });
 
 test("renders empty details, urgent timer, and partial requester origins (ip-only, country-only, and neither)", async () => {

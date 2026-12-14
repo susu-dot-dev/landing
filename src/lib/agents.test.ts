@@ -7,6 +7,7 @@ import {
   APP_SCOPES,
   combineAgentPermissions,
   createAgent,
+  getAgent,
   isSelectableConsentAgent,
   isSootVariant,
   isValidAgentName,
@@ -183,6 +184,39 @@ test("isSelectableConsentAgent keeps only active non-sandbox agents", () => {
   expect(isSelectableConsentAgent(base)).toBe(true);
   expect(isSelectableConsentAgent({ ...base, status: "revoked" })).toBe(false);
   expect(isSelectableConsentAgent({ ...base, sandboxId: "sb-1" })).toBe(false);
+});
+
+describe("getAgent", () => {
+  test("fetches and parses a single agent and handles errors and malformed payloads", async () => {
+    const { calls, fetchFn } = fetcher(json(200, rawAgent()));
+    const result = await getAgent("ag/1", fetchFn);
+    expect(calls[0]?.url).toBe("/api/agent/ag%2F1");
+    expect(calls[0]?.init?.method).toBe("GET");
+    expect(result).toEqual({
+      ok: true,
+      data: {
+        id: "agent-1",
+        name: "Claude Code",
+        scopes: ["agent:read"],
+        appScopes: ["pages:read", "pages:write"],
+        status: "active",
+        createdAt: 1700000000,
+        labels: ["cli"],
+        picture: "sprite:cape",
+      },
+    });
+    expect(
+      await getAgent("ag-1", fetcher(json(404, { error: { code: "agent_not_found" } })).fetchFn),
+    ).toEqual({
+      ok: false,
+      code: "agent_not_found",
+    });
+    expect(await getAgent("ag-1", fetcher(json(200, null)).fetchFn)).toEqual({
+      ok: false,
+      code: "unknown",
+    });
+    expect(await getAgent("ag-1")).toEqual({ ok: false, code: "network" });
+  });
 });
 
 describe("listAgents", () => {

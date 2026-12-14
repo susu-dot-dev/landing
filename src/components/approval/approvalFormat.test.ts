@@ -58,6 +58,27 @@ describe("approval presentation helpers", () => {
       "An API key is requesting to run POST /api/custom. Check the details below, then approve to continue.",
     );
     expect(
+      describeApprovalRequest(
+        {
+          ...BASE_APPROVAL,
+          route: "POST /api/key",
+          requester: { credentialKind: "oauth_access", credentialId: "t1", agentId: "ag_1" },
+        },
+        "claude-code",
+      ),
+    ).toBe(
+      'Agent "claude-code" is requesting to create an API key. Check the details below, then approve to continue.',
+    );
+    expect(
+      describeApprovalRequest({
+        ...BASE_APPROVAL,
+        route: "POST /api/key",
+        requester: { credentialKind: "oauth_access", credentialId: "t1" },
+      }),
+    ).toBe(
+      "A connected app is requesting to create an API key. Check the details below, then approve to continue.",
+    );
+    expect(
       describeApprovalRequest({
         ...BASE_APPROVAL,
         route: "POST /api/key",
@@ -94,6 +115,7 @@ describe("approval presentation helpers", () => {
 
   test("formatCredentialKind maps known kinds and falls back", () => {
     expect(formatCredentialKind("api_key")).toBe("API key");
+    expect(formatCredentialKind("oauth_access")).toBe("Connected app");
     expect(formatCredentialKind("oauth_token")).toBe("Connected app");
     expect(formatCredentialKind("session")).toBe("Browser session");
     expect(formatCredentialKind("custom_kind")).toBe("custom_kind");
