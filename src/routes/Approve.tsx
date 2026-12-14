@@ -22,6 +22,7 @@ import {
   type SootVariant,
 } from "@/components/landing/InkStage";
 import { LoginDialog, type View } from "@/components/landing/LoginDialog";
+import { getAgent } from "@/lib/agents";
 import {
   type Approval,
   type ApprovalErrorCode,
@@ -58,6 +59,31 @@ type State =
   | { kind: "error"; code: ApprovalErrorCode };
 
 const SIGN_IN: State = { kind: "signin", mode: "login", dialog: true };
+const AGENT_LOOKUP_TIMEOUT_MS = 800;
+
+async function resolveAgentName(
+  agentId: string,
+  onLateResolve: (name: string) => void,
+): Promise<string | undefined> {
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      resolve(undefined);
+    }, AGENT_LOOKUP_TIMEOUT_MS);
+  });
+  const lookup = getAgent(agentId).then((result) => {
+    const name = result.ok ? result.data.name : undefined;
+    if (timedOut && name !== undefined) {
+      onLateResolve(name);
+    }
+    return name;
+  });
+  const name = await Promise.race([lookup, timeout]);
+  clearTimeout(timer);
+  return name;
+}
 
 const TERMINAL_SUBMIT_ERRORS: ReadonlySet<ApprovalErrorCode> = new Set([
   "approval_not_found",
@@ -77,6 +103,7 @@ export function Approve() {
     trimmedId === "" ? { kind: "missing" } : { kind: "loading" },
   );
   const [submitError, setSubmitError] = useState<ApprovalErrorCode | null>(null);
+  const [agentName, setAgentName] = useState<string | undefined>(undefined);
   const [keyCheck, setKeyCheck] = useState<KeyCheckState>("not-needed");
   const [cliReport, setCliReport] = useState<CliReportState>("idle");
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -85,6 +112,7 @@ export function Approve() {
   const decidingRef = useRef(false);
   const reportedRef = useRef(false);
   const keyCheckSeqRef = useRef(0);
+  const loadSeqRef = useRef(0);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -132,14 +160,17 @@ export function Approve() {
   );
 
   const loadApproval = useCallback(async () => {
+    const seq = loadSeqRef.current + 1;
+    loadSeqRef.current = seq;
     if (trimmedId === "") {
       setState({ kind: "missing" });
       return;
     }
     setSubmitError(null);
+    setAgentName(undefined);
     setState({ kind: "loading" });
     const result = await fetchApproval(trimmedId);
-    if (!mountedRef.current) return;
+    if (!mountedRef.current || seq !== loadSeqRef.current) return;
 
     if (!result.ok) {
       if (result.code === "unauthenticated") {
@@ -154,15 +185,27 @@ export function Approve() {
     }
 
     const now = Date.now();
-    setNowMs(now);
+    if (result.data.status !== "approved" && result.data.expiresAt * 1000 <= now) {
+      setNowMs(now);
+      setState({ kind: "expired", approval: result.data });
+      void reportToCli("failed");
+      return;
+    }
+
+    const resolvedAgentName = result.data.requester.agentId
+      ? await resolveAgentName(result.data.requester.agentId, (name) => {
+          if (mountedRef.current && seq === loadSeqRef.current) {
+            setAgentName(name);
+          }
+        })
+      : undefined;
+    if (!mountedRef.current || seq !== loadSeqRef.current) return;
+
+    setAgentName(resolvedAgentName);
+    setNowMs(Date.now());
     if (result.data.status === "approved") {
       setState({ kind: "approved", approval: result.data });
       void reportToCli("approved");
-      return;
-    }
-    if (result.data.expiresAt * 1000 <= now) {
-      setState({ kind: "expired", approval: result.data });
-      void reportToCli("failed");
       return;
     }
     setState({ kind: "ready", approval: result.data });
@@ -289,7 +332,7 @@ export function Approve() {
   const sheetDescription = signedOut
     ? "Passkey sign-in required."
     : state.kind === "ready" || state.kind === "working"
-      ? describeApprovalRequest(state.approval)
+      ? describeApprovalRequest(state.approval, agentName)
       : undefined;
 
   const remaining = activeApproval ? formatRemainingTime(activeApproval.expiresAt, nowMs) : null;
@@ -344,7 +387,7 @@ export function Approve() {
         {(state.kind === "ready" || state.kind === "working") && (
           <>
             <ApprovalSummaryCard approval={state.approval} remaining={remaining} urgent={urgent} />
-            <ApprovalOriginStrip approval={state.approval} />
+            <ApprovalOriginStrip approval={state.approval} agentName={agentName} />
 
             {state.kind === "ready" && (
               <CliKeyStatusBanner
@@ -395,7 +438,7 @@ export function Approve() {
               {outcomeCopy("approved", cliReport)}
             </p>
             <ApprovalSummaryCard approval={state.approval} remaining={remaining} urgent={false} />
-            <ApprovalOriginStrip approval={state.approval} />
+            <ApprovalOriginStrip approval={state.approval} agentName={agentName} />
           </>
         )}
 

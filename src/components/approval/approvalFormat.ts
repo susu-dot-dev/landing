@@ -122,13 +122,17 @@ export function describeApprovalHeading(route: string): string {
   return isDestructiveRoute(route) ? "Approve deletion" : "Approve action";
 }
 
-function describeRequesterSubject(requester: ApprovalRequester): string {
+function describeRequesterSubject(requester: ApprovalRequester, agentName?: string): string {
+  if (agentName) {
+    return `Agent "${agentName}"`;
+  }
   if (requester.userAgent && /^susu-cli\b/i.test(requester.userAgent)) {
     return "The susu CLI";
   }
   switch (requester.credentialKind) {
     case "api_key":
       return "An API key";
+    case "oauth_access":
     case "oauth_token":
       return "A connected app";
     case "session":
@@ -139,8 +143,8 @@ function describeRequesterSubject(requester: ApprovalRequester): string {
 }
 
 /** Returns a plain-English sentence explaining who is requesting what action. */
-export function describeApprovalRequest(approval: Approval): string {
-  const subject = describeRequesterSubject(approval.requester);
+export function describeApprovalRequest(approval: Approval, agentName?: string): string {
+  const subject = describeRequesterSubject(approval.requester, agentName);
   const action = ROUTE_COPY[approval.route]?.verbPhrase ?? `run ${approval.route}`;
   return `${subject} is requesting to ${action}. Check the details below, then approve to continue.`;
 }
@@ -157,6 +161,7 @@ export function formatApprovalLevel(level: ApprovalLevel): string | null {
 
 const CREDENTIAL_KIND_LABELS: Record<string, string> = {
   api_key: "API key",
+  oauth_access: "Connected app",
   oauth_token: "Connected app",
   session: "Browser session",
 };

@@ -255,6 +255,20 @@ export interface AgentListPage {
   next?: string;
 }
 
+/** GET /api/agent/{id} — fetches a single agent owned by the signed-in user. */
+export async function getAgent(
+  id: string,
+  fetchFn: typeof fetch = (...args) => fetch(...args),
+): Promise<AgentResult<Agent>> {
+  const result = await requestJson(fetchFn, `/api/agent/${encodeURIComponent(id)}`, {
+    method: "GET",
+  });
+  if (result.kind === "error") return toAgentFailure(result);
+  const parsed = parseAgent(result.body);
+  if (!parsed) return { ok: false, code: "unknown" };
+  return { ok: true, data: parsed };
+}
+
 /** GET /api/agent — fetches one page of the signed-in user's agents. */
 export async function listAgents(
   options?: { cursor?: string; limit?: number },

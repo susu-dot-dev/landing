@@ -3,12 +3,20 @@ import { formatCredentialKind } from "./approvalFormat";
 
 type OriginItem = { key: string; text: string; mono?: boolean };
 
-export function ApprovalOriginStrip({ approval }: { approval: Approval }) {
+export function ApprovalOriginStrip({
+  approval,
+  agentName,
+}: {
+  approval: Approval;
+  agentName?: string;
+}) {
   const { requester, approver } = approval;
 
-  const requesterItems: OriginItem[] = [
-    { key: "kind", text: formatCredentialKind(requester.credentialKind) },
-  ];
+  const requesterItems: OriginItem[] = [];
+  if (agentName) {
+    requesterItems.push({ key: "agent", text: `Agent: ${agentName}` });
+  }
+  requesterItems.push({ key: "kind", text: formatCredentialKind(requester.credentialKind) });
   if (requester.userAgent) {
     requesterItems.push({ key: "ua", text: requester.userAgent, mono: true });
   }
