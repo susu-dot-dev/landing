@@ -3,6 +3,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { RouterProvider } from "react-router";
 import * as actualOAuth from "@/lib/oauth" with { rstest: "importActual" };
+import type { fetchSession, logout, SessionInfo } from "@/lib/session";
 import { createTestRouter } from "@/router";
 
 type DialogProps = { open: boolean; mode: string; onSignedIn: () => void; onClose: () => void };
@@ -21,12 +22,13 @@ function FakeDialog(props: DialogProps) {
 }
 
 const mocks = rs.hoisted(() => ({
-  fetchSession: rs.fn(),
-  submitConsent: rs.fn(),
-  fetchOAuthRequest: rs.fn(),
+  fetchSession: rs.fn<typeof fetchSession>(),
+  logout: rs.fn<typeof logout>(),
+  submitConsent: rs.fn<typeof actualOAuth.submitConsent>(),
+  fetchOAuthRequest: rs.fn<typeof actualOAuth.fetchOAuthRequest>(),
 }));
 
-rs.mock("@/lib/session", () => ({ fetchSession: mocks.fetchSession }));
+rs.mock("@/lib/session", () => ({ fetchSession: mocks.fetchSession, logout: mocks.logout }));
 rs.mock("@/lib/login", () => ({ login: rs.fn() }));
 rs.mock("@/lib/oauth", () => ({
   ...actualOAuth,
@@ -38,6 +40,14 @@ rs.mock("@/components/landing/LoginDialog", () => ({ LoginDialog: FakeDialog }))
 
 const PENDING = "susu.oauth.pending";
 const REDIRECT = "https://pages.example/cb?code=abc";
+const SESSION: SessionInfo = {
+  userId: "u",
+  orgId: "",
+  name: null,
+  email: null,
+  emailVerified: null,
+  picture: null,
+};
 const assign = rs.fn();
 
 const renderAt = (path: string) => render(<RouterProvider router={createTestRouter([path])} />);
@@ -64,7 +74,7 @@ afterEach(() => {
 });
 
 test("with a session it approves with no screen and navigates to the redirect", async () => {
-  mocks.fetchSession.mockResolvedValue({ userId: "u", role: "member" });
+  mocks.fetchSession.mockResolvedValue(SESSION);
   mocks.submitConsent.mockResolvedValue({ ok: true, redirect: REDIRECT });
   renderAt("/oauth/login?request=sealed");
 
@@ -78,7 +88,17 @@ test("with a session it approves with no screen and navigates to the redirect", 
 
 test("names the app when the request view is available", async () => {
   mocks.fetchSession.mockResolvedValue(null);
-  mocks.fetchOAuthRequest.mockResolvedValue({ clientName: null, clientHost: "app.susu.dev" });
+  mocks.fetchOAuthRequest.mockResolvedValue({
+    clientName: null,
+    clientHost: "app.susu.dev",
+    clientId: "https://app.susu.dev/client.json",
+    redirectHost: "app.susu.dev",
+    resource: "https://app.susu.dev",
+    resourceName: "Susu Pages",
+    scopes: [],
+    openid: false,
+    expiresAt: 1700000600,
+  });
   renderAt("/oauth/login?request=sealed");
   expect(
     await screen.findByRole("heading", { name: "Sign in to app.susu.dev" }),
@@ -102,7 +122,7 @@ test("without a session it signs in, then resumes the same request", async () =>
 
 test("falls back to the stored request when the URL has none", async () => {
   sessionStorage.setItem("susu.oauth.pending", "stored");
-  mocks.fetchSession.mockResolvedValue({ userId: "u", role: "member" });
+  mocks.fetchSession.mockResolvedValue(SESSION);
   mocks.submitConsent.mockResolvedValue({ ok: true, redirect: REDIRECT });
   renderAt("/oauth/login");
   await waitFor(() => expect(assign).toHaveBeenCalledWith(REDIRECT));
@@ -146,9 +166,7 @@ test("the Sign in button reopens the login dialog", async () => {
 
 test("cancelling when a session exists sends approve: false and follows access_denied", async () => {
   const denied = "https://pages.example/cb?error=access_denied";
-  mocks.fetchSession
-    .mockResolvedValueOnce(null)
-    .mockResolvedValueOnce({ userId: "u", role: "member" });
+  mocks.fetchSession.mockResolvedValueOnce(null).mockResolvedValueOnce(SESSION);
   mocks.submitConsent.mockResolvedValue({ ok: true, redirect: denied });
   renderAt("/oauth/login?request=sealed");
   await screen.findByRole("dialog");
@@ -171,7 +189,7 @@ test("cancel with no session explains that nothing was sent", async () => {
 
 test("while the call is in flight there is nothing to press, so no second call is possible", async () => {
   const pending = deferred<{ ok: true; redirect: string }>();
-  mocks.fetchSession.mockResolvedValue({ userId: "u", role: "member" });
+  mocks.fetchSession.mockResolvedValue(SESSION);
   mocks.submitConsent.mockReturnValue(pending.promise);
   renderAt("/oauth/login?request=sealed");
 
@@ -186,7 +204,7 @@ test("while the call is in flight there is nothing to press, so no second call i
 });
 
 test("a 401 mid-flow returns to sign-in, then retries the same request", async () => {
-  mocks.fetchSession.mockResolvedValue({ userId: "u", role: "member" });
+  mocks.fetchSession.mockResolvedValue(SESSION);
   mocks.submitConsent
     .mockResolvedValueOnce({ ok: false, code: "unauthenticated" })
     .mockResolvedValueOnce({ ok: true, redirect: REDIRECT });
@@ -207,7 +225,7 @@ test.each([
   ["consent_replayed", /already used/],
   ["invalid_request", /invalid or has expired/],
 ] as const)("%s is shown, not retried", async (code, text) => {
-  mocks.fetchSession.mockResolvedValue({ userId: "u", role: "member" });
+  mocks.fetchSession.mockResolvedValue(SESSION);
   mocks.submitConsent.mockResolvedValue({ ok: false, code });
   renderAt("/oauth/login?request=sealed");
 
@@ -220,7 +238,7 @@ test.each([
 });
 
 test("a transient failure offers Try again, which re-sends the same request", async () => {
-  mocks.fetchSession.mockResolvedValue({ userId: "u", role: "member" });
+  mocks.fetchSession.mockResolvedValue(SESSION);
   mocks.submitConsent
     .mockResolvedValueOnce({ ok: false, code: "network" })
     .mockResolvedValueOnce({ ok: true, redirect: REDIRECT });
@@ -244,7 +262,7 @@ test("unmounting before the answers arrive does nothing", async () => {
 
 test("unmounting while the consent call is in flight does not navigate", async () => {
   const pending = deferred<{ ok: true; redirect: string }>();
-  mocks.fetchSession.mockResolvedValue({ userId: "u", role: "member" });
+  mocks.fetchSession.mockResolvedValue(SESSION);
   mocks.submitConsent.mockReturnValue(pending.promise);
   const { unmount } = renderAt("/oauth/login?request=sealed");
   await screen.findByText("Signing you in to the studio…");

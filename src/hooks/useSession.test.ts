@@ -1,11 +1,11 @@
 import { beforeEach, expect, rs, test } from "@rstest/core";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { SessionInfo } from "@/lib/session";
+import type { fetchSession, logout, SessionInfo } from "@/lib/session";
 import { useSession } from "./useSession";
 
 const mocks = rs.hoisted(() => ({
-  fetchSession: rs.fn(),
-  logout: rs.fn(),
+  fetchSession: rs.fn<typeof fetchSession>(),
+  logout: rs.fn<typeof logout>(),
 }));
 
 rs.mock("@/lib/session", () => ({

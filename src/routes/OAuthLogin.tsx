@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { InkSheetPage } from "@/components/landing/InkStage";
 import { LoginDialog, type View } from "@/components/landing/LoginDialog";
+import { useSession } from "@/hooks/useSession";
 import {
   type ConsentErrorCode,
   clearPendingRequest,
@@ -12,7 +13,6 @@ import {
   submitConsent,
 } from "@/lib/oauth";
 import { CONSENT_ERROR_MESSAGES } from "@/lib/passkeyMessages";
-import { fetchSession } from "@/lib/session";
 
 /**
  * First-party OAuth sign-in, e.g. for Pages. authsu's authorize endpoint sends the browser
@@ -69,6 +69,7 @@ export function OAuthLogin() {
     request === null ? { kind: "missing" } : { kind: "checking" },
   );
   const [appName, setAppName] = useState<string | null>(null);
+  const { refresh: refreshSession } = useSession();
   // Set the moment a consent call starts. While it is set no second call can be sent, so a
   // double click or a re-render never causes consent_replayed. It is cleared only when the
   // server did not consume the request (a 401, or a transient failure).
@@ -134,7 +135,7 @@ export function OAuthLogin() {
   useEffect(() => {
     if (request === null) return;
     let cancelled = false;
-    void fetchSession().then((session) => {
+    void refreshSession().then((session) => {
       if (cancelled) return;
       if (session) void answer(true);
       else setState(SIGN_IN);
@@ -142,7 +143,7 @@ export function OAuthLogin() {
     return () => {
       cancelled = true;
     };
-  }, [request, answer]);
+  }, [request, refreshSession, answer]);
 
   const approve = useCallback(() => void answer(true), [answer]);
 
@@ -151,7 +152,7 @@ export function OAuthLogin() {
   const cancel = async () => {
     // Refusing is a call that needs a session. If one exists (the 401 was a blip, or the person
     // signed in in another tab) tell the app no; otherwise there is nobody to tell.
-    if (await fetchSession()) {
+    if (await refreshSession()) {
       void answer(false);
     } else if (mountedRef.current) {
       clearPendingRequest();
