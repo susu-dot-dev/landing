@@ -5,6 +5,7 @@ import { RouterProvider } from "react-router";
 import * as actualAgents from "@/lib/agents" with { rstest: "importActual" };
 import * as actualOAuth from "@/lib/oauth" with { rstest: "importActual" };
 import * as actualPictureLibrary from "@/lib/pictureLibrary" with { rstest: "importActual" };
+import type { fetchSession, logout, SessionInfo } from "@/lib/session";
 import { createTestRouter } from "@/router";
 
 type DialogProps = { open: boolean; mode: string; onSignedIn: () => void; onClose: () => void };
@@ -23,13 +24,13 @@ function FakeDialog(props: DialogProps) {
 }
 
 const mocks = rs.hoisted(() => ({
-  fetchSession: rs.fn(),
-  logout: rs.fn(),
-  submitConsent: rs.fn(),
-  fetchOAuthRequest: rs.fn(),
-  listAllAgents: rs.fn(),
-  listLibraryPictures: rs.fn(),
-  uploadLibraryPicture: rs.fn(),
+  fetchSession: rs.fn<typeof fetchSession>(),
+  logout: rs.fn<typeof logout>(),
+  submitConsent: rs.fn<typeof actualOAuth.submitConsent>(),
+  fetchOAuthRequest: rs.fn<typeof actualOAuth.fetchOAuthRequest>(),
+  listAllAgents: rs.fn<typeof actualAgents.listAllAgents>(),
+  listLibraryPictures: rs.fn<typeof actualPictureLibrary.listLibraryPictures>(),
+  uploadLibraryPicture: rs.fn<typeof actualPictureLibrary.uploadLibraryPicture>(),
 }));
 
 rs.mock("@/lib/session", () => ({ fetchSession: mocks.fetchSession, logout: mocks.logout }));
@@ -55,12 +56,13 @@ const REDIRECT = "http://localhost:51234/cb?code=abc";
 const DENIED = "http://localhost:51234/cb?error=access_denied";
 const assign = rs.fn();
 
-const SESSION = {
+const SESSION: SessionInfo = {
   userId: "u",
   orgId: "o",
   name: "Ada",
   email: "ada@example.com",
   emailVerified: false,
+  picture: null,
 };
 
 const REQUEST_VIEW: actualOAuth.OAuthRequestView = {
@@ -538,10 +540,12 @@ test("in-flight unmount does not update state after unmount", async () => {
 
 test("staged photo upload failure during consent create surfaces error or prompts sign-in", async () => {
   mocks.fetchOAuthRequest.mockResolvedValue(REQUEST_VIEW);
-  mocks.fetchSession.mockResolvedValue({ userId: "u-1", orgId: "org-1" });
+  mocks.fetchSession.mockResolvedValue({ ...SESSION, userId: "u-1", orgId: "org-1" });
   mocks.listAllAgents.mockResolvedValue({ ok: true, data: [] });
   mocks.listLibraryPictures.mockResolvedValue({ ok: true, data: { pictures: [] } });
-  let resolveUpload!: (v: unknown) => void;
+  let resolveUpload!: (
+    v: actualPictureLibrary.PictureLibraryResult<actualPictureLibrary.LibraryPicture>,
+  ) => void;
   mocks.uploadLibraryPicture
     .mockResolvedValueOnce({ ok: false, code: "picture_limit_reached" })
     .mockResolvedValueOnce({ ok: false, code: "unauthenticated" })
@@ -622,7 +626,7 @@ test("switch account guards unmount during logout", async () => {
   await act(async () => pendingLogout.resolve(true));
 
   // Unmount while refreshing session after sign-in.
-  const pendingSession = deferred<typeof SESSION | null>();
+  const pendingSession = deferred<SessionInfo | null>();
   mocks.fetchSession.mockResolvedValueOnce(null).mockReturnValueOnce(pendingSession.promise);
   mocks.listAllAgents.mockResolvedValueOnce({ ok: true, data: [] });
   const second = renderAt("/oauth/consent?request=sealed");

@@ -5,12 +5,12 @@ import { MemoryRouter } from "react-router";
 import type { Agent, CreatedAgent } from "@/lib/agents";
 import type { ApiKey, CreatedApiKey } from "@/lib/keys";
 import type { Org, OrgMember } from "@/lib/orgs";
-import type { SessionInfo } from "@/lib/session";
+import type { fetchSession, logout, SessionInfo } from "@/lib/session";
 import { Profile } from "./Profile";
 
 const mocks = rs.hoisted(() => ({
-  fetchSession: rs.fn(),
-  logout: rs.fn(),
+  fetchSession: rs.fn<typeof fetchSession>(),
+  logout: rs.fn<typeof logout>(),
   listKeys: rs.fn(),
   createKey: rs.fn(),
   renameKey: rs.fn(),
