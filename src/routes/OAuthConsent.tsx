@@ -51,7 +51,6 @@ import {
 import { AGENT_CONSENT_ERROR_MESSAGES } from "@/lib/passkeyMessages";
 import { PICTURE_LIBRARY_ERROR_MESSAGES } from "@/lib/pictureLibrary";
 import { formatSpritePicture } from "@/lib/pictures";
-import { fetchSession } from "@/lib/session";
 import { navigateTo } from "./OAuthLogin";
 
 /**
@@ -288,7 +287,7 @@ export function OAuthConsent() {
   );
 
   const cancelSignedOut = async () => {
-    if (await fetchSession()) {
+    if (await refreshSession()) {
       void answer(false);
     } else if (mountedRef.current) {
       clearPendingRequest();

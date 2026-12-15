@@ -5,6 +5,7 @@ import { LoginDialog, type View } from "@/components/landing/LoginDialog";
 import { PALETTE_KEYS, type PaletteKey } from "@/components/landing/types";
 import { AgentHouse } from "@/components/profile/AgentHouse";
 import { ProfileMap, type ProfileMapStatus } from "@/components/profile/ProfileMap";
+import { useSession } from "@/hooks/useSession";
 import { type Agent, type CreatedAgent, listAllAgents } from "@/lib/agents";
 import {
   type ApiKey,
@@ -15,7 +16,6 @@ import {
 } from "@/lib/keys";
 import { listMembers, listOrgs, type Org, type OrgMember } from "@/lib/orgs";
 import type { UserProfile } from "@/lib/profile";
-import { fetchSession, logout } from "@/lib/session";
 
 // Guard against a server that never stops returning a pagination cursor.
 const MAX_PAGES = 50;
@@ -94,9 +94,13 @@ export function Profile() {
   const [agents, setAgents] = useState<Agent[]>([]);
   const [orgs, setOrgs] = useState<Org[]>([]);
   const [members, setMembers] = useState<OrgMember[]>([]);
-  const [logoutError, setLogoutError] = useState<string | null>(null);
+  const {
+    signOutError: logoutError,
+    refresh: refreshSession,
+    signOut,
+    clearSession,
+  } = useSession();
   const mountedRef = useRef(true);
-  const loggingOutRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -108,7 +112,7 @@ export function Profile() {
   const loadProfile = useCallback(async () => {
     setStatus("loading");
     setAuthDialogOpen(false);
-    const session = await fetchSession();
+    const session = await refreshSession();
     if (!mountedRef.current) return;
 
     if (!session) {
@@ -127,6 +131,7 @@ export function Profile() {
 
     if (!keysResult.ok) {
       if (keysResult.code === "unauthenticated") {
+        clearSession();
         setStatus("signed_out");
         setAuthMode("login");
         setAuthDialogOpen(true);
@@ -153,7 +158,7 @@ export function Profile() {
     setOrgs(loadedOrgs);
     setMembers(loadedMembers);
     setStatus("ready");
-  }, []);
+  }, [clearSession, refreshSession]);
 
   useEffect(() => {
     void loadProfile();
@@ -210,22 +215,15 @@ export function Profile() {
   }, []);
 
   const handleUnauthenticated = useCallback(() => {
+    clearSession();
     setStatus("signed_out");
     setAuthMode("login");
     setAuthDialogOpen(true);
-  }, []);
+  }, [clearSession]);
 
   const handleLogout = useCallback(async () => {
-    if (loggingOutRef.current) return;
-    loggingOutRef.current = true;
-    setLogoutError(null);
-    const ok = await logout();
-    loggingOutRef.current = false;
-    if (!mountedRef.current) return;
-    if (!ok) {
-      setLogoutError("Couldn't sign out. Please try again.");
-      return;
-    }
+    const ok = await signOut("Couldn't sign out. Please try again.");
+    if (!mountedRef.current || !ok) return;
     setUserId(null);
     setUserOrgId(null);
     setUserName(null);
@@ -238,7 +236,7 @@ export function Profile() {
     setStatus("signed_out");
     setAuthMode("login");
     setAuthDialogOpen(false);
-  }, []);
+  }, [signOut]);
 
   const cyclePalette = useCallback(() => {
     setPalette((current) => {
