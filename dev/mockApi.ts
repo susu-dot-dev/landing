@@ -125,7 +125,7 @@ function createInitialAgents(): MockAgent[] {
       status: "active",
       createdAt: NOW_SECONDS - 42 * DAY_SECONDS,
       labels: ["cli"],
-      picture: "sprite:courier",
+      picture: "/picture/sprite?variant=courier",
     },
     {
       id: "ag_demo_2",
@@ -135,7 +135,7 @@ function createInitialAgents(): MockAgent[] {
       status: "active",
       createdAt: NOW_SECONDS - 18 * DAY_SECONDS,
       labels: [],
-      picture: "monogram:indigo:RS",
+      picture: "/picture/monogram?text=RS&theme=indigo",
     },
     {
       id: "ag_demo_3",
@@ -146,7 +146,7 @@ function createInitialAgents(): MockAgent[] {
       createdAt: NOW_SECONDS - 4 * DAY_SECONDS,
       labels: ["ci"],
       sandboxId: "org_sbx_1",
-      picture: "sprite:cape",
+      picture: "/picture/sprite?variant=cape",
     },
     {
       id: "ag_demo_5",
@@ -157,7 +157,7 @@ function createInitialAgents(): MockAgent[] {
       createdAt: NOW_SECONDS - 2 * DAY_SECONDS,
       labels: ["qa"],
       sandboxId: "org_sbx_3",
-      picture: "monogram:moss:QA",
+      picture: "/picture/monogram?text=QA&theme=moss",
     },
     {
       id: "ag_demo_4",
@@ -168,7 +168,7 @@ function createInitialAgents(): MockAgent[] {
       createdAt: NOW_SECONDS - 90 * DAY_SECONDS,
       revokedAt: NOW_SECONDS - 10 * DAY_SECONDS,
       labels: [],
-      picture: "sprite:coat",
+      picture: "/picture/sprite?variant=coat",
     },
   ];
 }
@@ -252,7 +252,7 @@ function createInitialMembers(): MockMember[] {
       id: "user_demo",
       orgId: "org_demo",
       name: "Demo User",
-      picture: "monogram:vermilion:DU",
+      picture: "/picture/monogram?text=DU&theme=vermilion",
       admin: true,
       status: "active",
       createdAt: NOW_SECONDS - 180 * DAY_SECONDS,
@@ -261,7 +261,7 @@ function createInitialMembers(): MockMember[] {
       id: "user_hana",
       orgId: "org_demo",
       name: "Hana Takahashi",
-      picture: "sprite:sari",
+      picture: "/picture/sprite?variant=sari",
       admin: true,
       status: "active",
       createdAt: NOW_SECONDS - 165 * DAY_SECONDS,
@@ -270,7 +270,7 @@ function createInitialMembers(): MockMember[] {
       id: "user_mira",
       orgId: "org_demo",
       name: "Mira Solis",
-      picture: "monogram:indigo:MS",
+      picture: "/picture/monogram?text=MS&theme=indigo",
       admin: false,
       status: "active",
       createdAt: NOW_SECONDS - 140 * DAY_SECONDS,
@@ -279,7 +279,7 @@ function createInitialMembers(): MockMember[] {
       id: "user_kofi",
       orgId: "org_demo",
       name: "Kofi Mensah",
-      picture: "monogram:ochre:KM",
+      picture: "/picture/monogram?text=KM&theme=ochre",
       admin: false,
       status: "active",
       createdAt: NOW_SECONDS - 115 * DAY_SECONDS,
@@ -345,7 +345,7 @@ let mockProfile = {
   role: "admin",
   name: "Demo User",
   email: "demo@susu.dev",
-  picture: "monogram:vermilion:DU",
+  picture: "/picture/monogram?text=DU&theme=vermilion",
 };
 interface MockLibraryPicture {
   id: string;
@@ -378,11 +378,51 @@ function presentLibraryPicture(item: MockLibraryPicture) {
   };
 }
 
+const DEFAULT_MOCK_MONOGRAM = { start: "#d85a3f", end: "#9f2d1b", ink: "#fdf8f0" };
+
+const MOCK_MONOGRAM_THEMES: Record<string, { start: string; end: string; ink: string }> = {
+  vermilion: DEFAULT_MOCK_MONOGRAM,
+  indigo: { start: "#3c5d87", end: "#1f334f", ink: "#f6f2e9" },
+  moss: { start: "#4b7858", end: "#2b4c35", ink: "#f6f3ea" },
+  ochre: { start: "#cf8a32", end: "#8d5518", ink: "#fdf8ef" },
+  plum: { start: "#7d4a68", end: "#4d293e", ink: "#fbf4f0" },
+  slate: { start: "#525d6b", end: "#2b323b", ink: "#f5f2eb" },
+};
+
+function escapeXml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function mockMonogramSvg(theme: string, text: string): string {
+  const palette = MOCK_MONOGRAM_THEMES[theme] ?? DEFAULT_MOCK_MONOGRAM;
+  const fontSize = Array.from(text).length === 3 ? 50 : 72;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${palette.start}"/><stop offset="1" stop-color="${palette.end}"/></linearGradient></defs><circle cx="80" cy="80" r="80" fill="url(#g)"/><text x="80" y="80" fill="${palette.ink}" font-family="system-ui,sans-serif" font-size="${fontSize}" font-weight="700" letter-spacing="1.5" text-anchor="middle" dominant-baseline="central">${escapeXml(text)}</text></svg>`;
+}
+
 function resolveMockPicture(value: string): string | null {
   if (value.startsWith("picture:")) {
     const id = value.slice("picture:".length);
     const match = mockLibraryPictures.find((item) => item.id === id);
     return match ? match.url : null;
+  }
+  if (value.startsWith("sprite:")) {
+    const variant = value.slice("sprite:".length);
+    return `/picture/sprite?variant=${encodeURIComponent(variant)}`;
+  }
+  if (value.startsWith("monogram:")) {
+    const rest = value.slice("monogram:".length);
+    const sep = rest.indexOf(":");
+    if (sep > 0) {
+      const theme = rest.slice(0, sep);
+      const text = rest.slice(sep + 1);
+      const query = new URLSearchParams({ text, theme });
+      return `/picture/monogram?${query.toString()}`;
+    }
   }
   return value;
 }
@@ -441,6 +481,36 @@ export function mockApiMiddleware(
   const path = url.pathname;
   const method = (req.method ?? "GET").toUpperCase();
   const scenario = resolveScenario(req);
+
+  if (path === "/picture/sprite" && (method === "GET" || method === "HEAD")) {
+    const variant = url.searchParams.get("variant") ?? "";
+    if (!variant) {
+      sendJson(res, 400, { error: { code: "invalid_picture" } });
+      return;
+    }
+    res.statusCode = 302;
+    res.setHeader("Location", `/soots/sumi/${encodeURIComponent(variant)}-160.webp`);
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.end();
+    return;
+  }
+
+  if (path === "/picture/monogram" && (method === "GET" || method === "HEAD")) {
+    const theme = url.searchParams.get("theme") ?? "";
+    const text = url.searchParams.get("text") ?? "";
+    if (!theme || !text) {
+      sendJson(res, 400, { error: { code: "invalid_picture" } });
+      return;
+    }
+    const svg = mockMonogramSvg(theme, text);
+    res.statusCode = 200;
+    res.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.end(method === "HEAD" ? undefined : svg);
+    return;
+  }
 
   const pictureServeMatch = /^\/picture\/([^/]+)\/(64|256)$/.exec(path);
   if (pictureServeMatch && (method === "GET" || method === "HEAD")) {

@@ -461,12 +461,7 @@ export function OAuthConsent() {
   const topbarAction =
     session && (state.kind === "ready" || state.kind === "loading_agents") ? (
       <div className="consent-account-chip">
-        <PictureAvatar
-          picture={session.picture}
-          palette={palette}
-          fallbackName={signedInAccountLabel}
-          size="xs"
-        />
+        <PictureAvatar picture={session.picture} fallbackName={signedInAccountLabel} size="xs" />
         <span className="consent-account-name" title={session.email ?? signedInAccountLabel}>
           {signedInAccountLabel}
         </span>
@@ -500,7 +495,6 @@ export function OAuthConsent() {
               ? (pictureSelection.previewUrl ?? null)
               : null
           }
-          palette={palette}
           fallbackName={
             state.kind === "ready"
               ? pickerMode === "create"
@@ -641,7 +635,6 @@ export function OAuthConsent() {
                         <label htmlFor={radioId} className="consent-agent-sprite-link">
                           <PictureAvatar
                             picture={agent.picture}
-                            palette={palette}
                             fallbackName={agent.name}
                             size="sm"
                             className="consent-agent-sprite"
@@ -723,7 +716,6 @@ export function OAuthConsent() {
                   fieldsetClassName="landing-field consent-fieldset"
                   selection={pictureSelection}
                   defaultPicture={formatSpritePicture(initialSprite)}
-                  palette={palette}
                   nameHint={newName}
                   imgClassName="consent-agent-sprite"
                   titleText={newName.trim() || "Untitled agent"}

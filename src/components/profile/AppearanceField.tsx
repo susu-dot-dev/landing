@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import type { PaletteKey } from "@/components/landing/types";
 import { PictureAvatar } from "./PictureAvatar";
 import { PicturePicker, type PictureSelection } from "./PicturePicker";
 
@@ -7,7 +6,6 @@ export interface AppearanceFieldProps {
   fieldsetClassName: string;
   selection: PictureSelection;
   defaultPicture: string;
-  palette: PaletteKey;
   nameHint?: string;
   imgClassName?: string;
   titleText: string;
@@ -30,7 +28,6 @@ export function AppearanceField({
   fieldsetClassName,
   selection,
   defaultPicture,
-  palette,
   nameHint,
   imgClassName,
   titleText,
@@ -55,7 +52,6 @@ export function AppearanceField({
           <PictureAvatar
             picture={picture}
             previewSrc={previewSrc}
-            palette={palette}
             fallbackName={nameHint}
             size="sm"
             imgClassName={imgClassName}
@@ -90,7 +86,6 @@ export function AppearanceField({
         <PicturePicker
           key={syncKey}
           initialPicture={previewSrc ?? picture ?? defaultPicture}
-          palette={palette}
           nameHint={nameHint}
           disabled={disabled}
           onSelectionChange={onSelectionChange}

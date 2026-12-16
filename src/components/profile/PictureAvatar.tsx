@@ -1,7 +1,6 @@
 import { type CSSProperties, useState } from "react";
-import { type SootVariant, sootSrc, sootSrcSet } from "@/components/landing/InkStage";
-import type { PaletteKey } from "@/components/landing/types";
-import { getMonogramTheme, parsePicture, suggestMonogramText } from "@/lib/pictures";
+import type { SootVariant } from "@/components/landing/InkStage";
+import { parsePicture, spritePictureUrl, suggestMonogramText } from "@/lib/pictures";
 
 export type PictureAvatarSize = "xs" | "sm" | "md" | "lg";
 
@@ -15,7 +14,6 @@ const SIZE_PX: Record<PictureAvatarSize, number> = {
 export interface PictureAvatarProps {
   picture?: string | null;
   previewSrc?: string | null;
-  palette: PaletteKey;
   fallbackSprite?: SootVariant;
   fallbackName?: string | null;
   size?: PictureAvatarSize;
@@ -28,13 +26,12 @@ export interface PictureAvatarProps {
 }
 
 /**
- * Renders any supported picture representation (`sprite:...`, `monogram:...`,
- * or an uploaded image URL) in the hand-inked aesthetic, with graceful fallback.
+ * Renders any supported picture representation (sprite, monogram, or uploaded
+ * image URL / descriptor) using the backend-served image URLs, with graceful fallback.
  */
 export function PictureAvatar({
   picture,
   previewSrc,
-  palette,
   fallbackSprite,
   fallbackName,
   size = "md",
@@ -55,15 +52,18 @@ export function PictureAvatar({
     fallbackName !== undefined
       ? { kind: "initials" as const, text: suggestMonogramText(fallbackName) }
       : fallbackSprite !== undefined
-        ? { kind: "sprite" as const, variant: fallbackSprite }
+        ? {
+            kind: "sprite" as const,
+            variant: fallbackSprite,
+            url: spritePictureUrl(fallbackSprite),
+          }
         : { kind: "none" as const };
 
-  const effective =
-    parsed.kind === "upload" && failedUrl === parsed.url
-      ? fallback
-      : parsed.kind === "none"
-        ? fallback
-        : parsed;
+  const isPrimaryFailed =
+    (parsed.kind === "upload" || parsed.kind === "monogram" || parsed.kind === "sprite") &&
+    failedUrl === parsed.url;
+  const isUsingFallback = isPrimaryFailed || parsed.kind === "none";
+  const effective = isUsingFallback ? fallback : parsed;
 
   if (effective.kind === "none") return null;
 
@@ -106,74 +106,35 @@ export function PictureAvatar({
     return (
       <img
         className={imgClassName ?? className}
-        src={sootSrc(palette, effective.variant)}
-        srcSet={sootSrcSet(palette, effective.variant)}
-        sizes={`${px}px`}
+        src={effective.url}
         alt={decorative ? "" : alt}
         style={animStyle}
         data-picture-kind="sprite"
         data-variant={effective.variant}
         aria-hidden={decorative ? true : undefined}
+        onError={isUsingFallback ? undefined : () => setFailedUrl(effective.url)}
       />
     );
   }
 
-  if (effective.kind === "monogram") {
-    const theme = getMonogramTheme(effective.theme);
-    const mergedClass = ["picture-avatar", "picture-avatar-monogram", className]
-      .filter(Boolean)
-      .join(" ");
-    const monogramStyle: CSSProperties = {
-      ...animStyle,
-      background: theme.gradient,
-      color: theme.ink,
-    };
-    if (decorative) {
-      return (
-        <span
-          className={mergedClass}
-          data-size={size}
-          data-picture-kind="monogram"
-          data-theme={effective.theme}
-          style={monogramStyle}
-          aria-hidden="true"
-        >
-          <span className="picture-avatar-monogram-text">{effective.text}</span>
-        </span>
-      );
-    }
-    return (
-      <span
-        className={mergedClass}
-        data-size={size}
-        data-picture-kind="monogram"
-        data-theme={effective.theme}
-        style={monogramStyle}
-        role="img"
-        aria-label={alt}
-      >
-        <span className="picture-avatar-monogram-text">{effective.text}</span>
-      </span>
-    );
-  }
-
-  const mergedClass = ["picture-avatar", "picture-avatar-upload", className]
-    .filter(Boolean)
-    .join(" ");
-  const srcSet = effective.smallUrl
-    ? `${effective.smallUrl} 64w, ${effective.url} 256w`
-    : undefined;
+  const isMonogram = effective.kind === "monogram";
+  const mergedClass = ["picture-avatar", className].filter(Boolean).join(" ");
+  const srcSet =
+    effective.kind === "upload" && effective.smallUrl
+      ? `${effective.smallUrl} 64w, ${effective.url} 256w`
+      : undefined;
 
   return (
     <span
       className={mergedClass}
       data-size={size}
-      data-picture-kind="upload"
+      data-picture-kind={effective.kind}
+      data-theme={isMonogram ? effective.theme : undefined}
       style={animStyle}
       aria-hidden={decorative ? true : undefined}
     >
       <img
-        className="picture-avatar-upload-img"
+        className="picture-avatar-img"
         src={effective.url}
         srcSet={srcSet}
         sizes={srcSet ? `${px}px` : undefined}

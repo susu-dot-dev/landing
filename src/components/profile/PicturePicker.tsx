@@ -1,6 +1,5 @@
 import { type ChangeEvent, useCallback, useEffect, useId, useRef, useState } from "react";
-import { type SootVariant, sootSrc, sootSrcSet } from "@/components/landing/InkStage";
-import type { PaletteKey } from "@/components/landing/types";
+import type { SootVariant } from "@/components/landing/InkStage";
 import { AGENT_SPRITES, DEFAULT_AGENT_SPRITE } from "@/lib/agents";
 import {
   deleteLibraryPicture,
@@ -23,6 +22,7 @@ import {
   type MonogramThemeId,
   PICTURE_ERROR_MESSAGES,
   parsePicture,
+  spritePictureUrl,
   suggestMonogramText,
   type UploadableImageType,
   validatePictureFile,
@@ -75,7 +75,6 @@ export type PictureActiveKind = "sprite" | "monogram" | "photo";
 
 export interface PicturePickerProps {
   initialPicture?: string | null;
-  palette: PaletteKey;
   nameHint?: string | null;
   disabled?: boolean;
   onSelectionChange: (selection: PictureSelection) => void;
@@ -146,7 +145,6 @@ export function shufflePictureSelection(selection: PictureSelection): PictureSel
  */
 export function PicturePicker({
   initialPicture,
-  palette,
   nameHint,
   disabled = false,
   onSelectionChange,
@@ -542,13 +540,7 @@ export function PicturePicker({
               disabled={disabled}
               onClick={() => handleSpriteSelect(option.id)}
             >
-              <img
-                className="profile-sprite-thumb"
-                src={sootSrc(palette, option.id)}
-                srcSet={sootSrcSet(palette, option.id)}
-                sizes="36px"
-                alt=""
-              />
+              <img className="profile-sprite-thumb" src={spritePictureUrl(option.id)} alt="" />
               <span className="profile-sprite-label">{option.label}</span>
             </button>
           ))}

@@ -10,7 +10,6 @@ import {
   useRef,
   useState,
 } from "react";
-import type { PaletteKey } from "@/canvas/types";
 import {
   AGENT_ERROR_MESSAGES,
   AGENT_PERMISSIONS,
@@ -42,7 +41,6 @@ import {
 
 export interface CreateAgentDialogProps {
   open: boolean;
-  palette?: PaletteKey;
   sandboxes?: readonly Org[];
   initialSandboxId?: string;
   onClose: () => void;
@@ -55,13 +53,11 @@ type Status = { kind: "idle" } | { kind: "waiting" } | { kind: "error"; message:
 type ScopeMode = AgentScopePresetId | "custom";
 
 const IDLE: Status = { kind: "idle" };
-const PALETTES: readonly PaletteKey[] = ["sumi", "twilight", "nocturne"];
 const DEFAULT_AGENT_PICTURE = formatSpritePicture(DEFAULT_AGENT_SPRITE);
 const DEFAULT_AGENT_NAME = "Agent";
 
 export function CreateAgentDialog({
   open,
-  palette: paletteProp,
   sandboxes = [],
   initialSandboxId = "",
   onClose,
@@ -87,7 +83,6 @@ export function CreateAgentDialog({
   const nameId = useId();
   const sandboxIdField = useId();
 
-  const [stagePalette, setStagePalette] = useState<PaletteKey>("sumi");
   const [name, setName] = useState(DEFAULT_AGENT_NAME);
   const [pictureSelection, setPictureSelection] = useState<PictureSelection>({
     kind: "descriptor",
@@ -123,8 +118,6 @@ export function CreateAgentDialog({
 
     if (open) {
       wasOpenRef.current = true;
-      const stage = dialog.closest<HTMLElement>(".landing-stage")?.dataset.palette;
-      setStagePalette(PALETTES.find((key) => key === stage) ?? "sumi");
       setSandboxId(initialSandboxId);
       setStatus(IDLE);
       if (typeof dialog.showModal === "function") {
@@ -273,7 +266,6 @@ export function CreateAgentDialog({
 
   const waiting = status.kind === "waiting";
   const showNameHint = submitAttempted && !isValidAgentName(name);
-  const sootPalette = paletteProp ?? stagePalette;
   const heroPicture = created
     ? created.agent.picture
     : pictureSelection.kind === "descriptor"
@@ -338,7 +330,6 @@ export function CreateAgentDialog({
             <PictureAvatar
               picture={heroPicture}
               previewSrc={heroPreviewSrc}
-              palette={sootPalette}
               fallbackName={created ? created.agent.name : name}
               size="lg"
               imgClassName="landing-dialog-soot-img"
@@ -382,7 +373,6 @@ export function CreateAgentDialog({
                 fieldsetClassName="landing-field profile-scope-fieldset"
                 selection={pictureSelection}
                 defaultPicture={DEFAULT_AGENT_PICTURE}
-                palette={sootPalette}
                 nameHint={name}
                 imgClassName="consent-agent-sprite"
                 titleText={name.trim() || "Untitled agent"}

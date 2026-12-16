@@ -58,7 +58,6 @@ describe("PicturePicker", () => {
     render(
       <PicturePicker
         initialPicture="sprite:courier"
-        palette="sumi"
         nameHint="Ada Lovelace"
         onSelectionChange={(sel) => selections.push(sel)}
       />,
@@ -67,6 +66,11 @@ describe("PicturePicker", () => {
     expect(screen.getByText("Your photos")).toBeInTheDocument();
     expect(screen.getByText("Presets")).toBeInTheDocument();
     expect(screen.queryByLabelText(/Initials/)).toBeNull();
+    const courierBtn = screen.getByRole("button", { name: "Fumi" });
+    expect(courierBtn.querySelector("img")).toHaveAttribute(
+      "src",
+      "/picture/sprite?variant=courier",
+    );
 
     await user.click(screen.getByRole("button", { name: "Kuro" }));
     expect(selections.at(-1)).toEqual({ kind: "descriptor", value: "sprite:blazer" });
@@ -112,7 +116,6 @@ describe("PicturePicker", () => {
     render(
       <PicturePicker
         initialPicture="monogram:moss:AB"
-        palette="twilight"
         onSelectionChange={(sel) => selections.push(sel)}
         onUnauthenticated={onUnauthenticated}
       />,
@@ -196,7 +199,6 @@ describe("PicturePicker", () => {
     render(
       <PicturePicker
         initialPicture="/picture/tok2/256"
-        palette="sumi"
         onSelectionChange={(sel) => selections.push(sel)}
         onUnauthenticated={onUnauthenticated}
       />,
@@ -247,9 +249,7 @@ describe("PicturePicker", () => {
       .mockResolvedValueOnce({ ok: true, data: { pictures: [PIC_1], next: "cur_2" } })
       .mockResolvedValueOnce({ ok: false, code: "unavailable" });
 
-    const v1 = render(
-      <PicturePicker initialPicture={null} palette="sumi" onSelectionChange={rs.fn()} />,
-    );
+    const v1 = render(<PicturePicker initialPicture={null} onSelectionChange={rs.fn()} />);
     expect(await screen.findByRole("alert")).toHaveTextContent(/isn't available/i);
 
     await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -261,11 +261,7 @@ describe("PicturePicker", () => {
     let resolveList!: (v: unknown) => void;
     mocks.listLibraryPictures.mockImplementationOnce(() => new Promise((r) => (resolveList = r)));
     const v2 = render(
-      <PicturePicker
-        initialPicture="/picture/tok1/256"
-        palette="sumi"
-        onSelectionChange={rs.fn()}
-      />,
+      <PicturePicker initialPicture="/picture/tok1/256" onSelectionChange={rs.fn()} />,
     );
     v2.unmount();
     resolveList({ ok: true, data: { pictures: [] } });
@@ -275,11 +271,7 @@ describe("PicturePicker", () => {
       .mockResolvedValueOnce({ ok: true, data: { pictures: [PIC_1], next: "cur_2" } })
       .mockImplementationOnce(() => new Promise((r) => (resolveMore = r)));
     const v3 = render(
-      <PicturePicker
-        initialPicture="/picture/tok1/256"
-        palette="sumi"
-        onSelectionChange={rs.fn()}
-      />,
+      <PicturePicker initialPicture="/picture/tok1/256" onSelectionChange={rs.fn()} />,
     );
     await user.click(await screen.findByRole("button", { name: "Load more photos" }));
     v3.unmount();
@@ -287,13 +279,7 @@ describe("PicturePicker", () => {
 
     // Initial upload URL not present on the first page leaves no photo selected.
     mocks.listLibraryPictures.mockResolvedValueOnce({ ok: true, data: { pictures: [PIC_1] } });
-    render(
-      <PicturePicker
-        initialPicture="/picture/missing/256"
-        palette="sumi"
-        onSelectionChange={rs.fn()}
-      />,
-    );
+    render(<PicturePicker initialPicture="/picture/missing/256" onSelectionChange={rs.fn()} />);
     expect(await screen.findByRole("button", { name: "Select photo" })).toBeInTheDocument();
   });
 
@@ -303,6 +289,24 @@ describe("PicturePicker", () => {
       subtitle: "Preset",
     });
     expect(describePictureSelection({ kind: "descriptor", value: "monogram:indigo:CC" })).toEqual({
+      title: "CC",
+      subtitle: "Indigo initials",
+    });
+    expect(
+      describePictureSelection({
+        kind: "descriptor",
+        value: "https://auth.susu.dev/picture/sprite?variant=courier",
+      }),
+    ).toEqual({
+      title: "Fumi",
+      subtitle: "Preset",
+    });
+    expect(
+      describePictureSelection({
+        kind: "descriptor",
+        value: "https://auth.susu.dev/picture/monogram?text=CC&theme=indigo",
+      }),
+    ).toEqual({
       title: "CC",
       subtitle: "Indigo initials",
     });

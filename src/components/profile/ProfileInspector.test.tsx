@@ -72,7 +72,6 @@ test("displays profile details, enters edit mode, saves name and descriptor, and
       name="Ada Lovelace"
       email="ada@example.com"
       picture="monogram:vermilion:AL"
-      palette="sumi"
       onClose={onClose}
       onEnterHouse={onEnterHouse}
       onProfileUpdated={onProfileUpdated}
@@ -129,7 +128,6 @@ test("uploads staged file, removes picture, and handles auth/error states", asyn
       name="Ada Lovelace"
       email={null}
       picture="monogram:vermilion:AL"
-      palette="nocturne"
       initialEditing
       onClose={rs.fn()}
       onEnterHouse={rs.fn()}
@@ -164,7 +162,6 @@ test("handles no-op save, invalid selection, in-flight guards, unmount, and init
       name={null}
       email={null}
       picture={null}
-      palette="sumi"
       onClose={rs.fn()}
       onEnterHouse={rs.fn()}
       onProfileUpdated={rs.fn()}
@@ -182,7 +179,6 @@ test("handles no-op save, invalid selection, in-flight guards, unmount, and init
       name={null}
       email={null}
       picture="sprite:courier"
-      palette="sumi"
       initialEditing
       onClose={rs.fn()}
       onEnterHouse={rs.fn()}
@@ -197,7 +193,6 @@ test("handles no-op save, invalid selection, in-flight guards, unmount, and init
       name="Ada"
       email={null}
       picture={null}
-      palette="sumi"
       initialEditing={false}
       onClose={rs.fn()}
       onEnterHouse={rs.fn()}
@@ -210,7 +205,6 @@ test("handles no-op save, invalid selection, in-flight guards, unmount, and init
       name="Ada"
       email={null}
       picture={null}
-      palette="sumi"
       initialEditing
       onClose={rs.fn()}
       onEnterHouse={rs.fn()}
@@ -245,7 +239,6 @@ test("handles no-op save, invalid selection, in-flight guards, unmount, and init
       name="Ada"
       email={null}
       picture="sprite:courier"
-      palette="sumi"
       initialEditing={false}
       onClose={rs.fn()}
       onEnterHouse={rs.fn()}
@@ -294,7 +287,6 @@ test("handles updateProfile auth failure and null initial name", async () => {
       name="Ada"
       email={null}
       picture="sprite:courier"
-      palette="sumi"
       initialEditing
       onClose={rs.fn()}
       onEnterHouse={rs.fn()}
@@ -317,7 +309,6 @@ test("handles updateProfile auth failure and null initial name", async () => {
       name={null}
       email={null}
       picture={null}
-      palette="sumi"
       initialEditing
       onClose={rs.fn()}
       onEnterHouse={rs.fn()}
@@ -353,7 +344,6 @@ test("handles staged photo upload failure and staged delete-only save", async ()
       name="Ada"
       email="ada@example.com"
       picture="sprite:coat"
-      palette="sumi"
       initialEditing
       onClose={rs.fn()}
       onEnterHouse={rs.fn()}
@@ -378,7 +368,6 @@ test("handles staged photo upload failure and staged delete-only save", async ()
       name="Ada"
       email="ada@example.com"
       picture="sprite:coat"
-      palette="sumi"
       initialEditing
       onClose={rs.fn()}
       onEnterHouse={rs.fn()}
@@ -400,7 +389,6 @@ test("handles staged photo upload failure and staged delete-only save", async ()
       name="Ada"
       email="ada@example.com"
       picture="sprite:coat"
-      palette="sumi"
       initialEditing
       onClose={rs.fn()}
       onEnterHouse={rs.fn()}

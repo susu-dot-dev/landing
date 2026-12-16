@@ -854,7 +854,7 @@ export function ProfileMap({
                     }}
                   >
                     {userPicture ? (
-                      <PictureAvatar picture={userPicture} palette={palette} size="xs" />
+                      <PictureAvatar picture={userPicture} size="xs" />
                     ) : (
                       <span className="profile-identity-dot" aria-hidden="true" />
                     )}
@@ -1211,7 +1211,6 @@ export function ProfileMap({
                   <span className="profile-pin-agent-avatar" aria-hidden="true">
                     <PictureAvatar
                       picture={(matchedAgents[0] ?? activeAgents[0] ?? agents[0])?.picture}
-                      palette={palette}
                       fallbackSprite={DEFAULT_AGENT_SPRITE}
                       size="sm"
                       className="profile-pin-agent-sprite"
@@ -1270,7 +1269,6 @@ export function ProfileMap({
                       <span className="profile-org-soot-shadow" aria-hidden="true" />
                       <PictureAvatar
                         picture={item.member.picture}
-                        palette={palette}
                         fallbackSprite={item.variant}
                         size="md"
                         className="profile-org-soot-img"
@@ -1401,7 +1399,6 @@ export function ProfileMap({
                 name={userName}
                 email={userEmail}
                 picture={userPicture}
-                palette={palette}
                 initialEditing={selectedPin.editing}
                 onClose={() => setSelectedPin(null)}
                 onDoneEditing={
@@ -1423,7 +1420,6 @@ export function ProfileMap({
                 orgName={primaryOrg.name}
                 currentUserId={userId}
                 viewerCanAdminister={viewerCanAdminister}
-                palette={palette}
                 onClose={() => setSelectedPin(null)}
                 onOrgUpdated={(updated) => onOrgUpdated?.(updated)}
                 onMemberUpdated={(updated) => onMemberUpdated?.(updated)}
@@ -1472,7 +1468,6 @@ export function ProfileMap({
 
       <CreateAgentDialog
         open={isCreateAgentOpen}
-        palette={palette}
         sandboxes={sandboxes}
         triggerRef={createTriggerRef}
         onClose={() => setIsCreateAgentOpen(false)}
