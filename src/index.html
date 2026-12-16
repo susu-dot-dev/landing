@@ -57,7 +57,7 @@
       href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Noto+Serif+JP:wght@900&display=swap"
     />
 
-    <!-- Sets the .dark class and a fresh non-repeating ink palette before first paint to avoid any flash. -->
+    <!-- Sets the .dark class and system-matched ink palette before first paint to avoid any flash. -->
     <script>
       (() => {
         try {
@@ -77,10 +77,7 @@
           if (palettes.includes(fromQuery)) {
             next = fromQuery;
           } else {
-            const prev = sessionStorage.getItem("susu-palette");
-            const candidates = palettes.filter((p) => p !== prev);
-            next = candidates[Math.floor(Math.random() * candidates.length)] || "sumi";
-            sessionStorage.setItem("susu-palette", next);
+            next = matchMedia("(prefers-color-scheme: dark)").matches ? "nocturne" : "sumi";
           }
           document.documentElement.dataset.palette = next;
           document.documentElement.style.backgroundColor = bgByPalette[next];

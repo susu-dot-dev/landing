@@ -34,9 +34,15 @@ export function pickNextPalette(random: () => number = Math.random): PaletteKey 
   return next;
 }
 
+export function resolveSystemPalette(
+  prefersDark: boolean = window.matchMedia("(prefers-color-scheme: dark)").matches,
+): PaletteKey {
+  return prefersDark ? "nocturne" : "sumi";
+}
+
 export function resolveInitialPalette(
   explicit?: PaletteKey,
-  random: () => number = Math.random,
+  prefersDark?: boolean,
   search: string = window.location.search,
 ): PaletteKey {
   if (explicit) return explicit;
@@ -50,7 +56,7 @@ export function resolveInitialPalette(
     delete document.documentElement.dataset.palette;
     return bootPalette;
   }
-  return pickNextPalette(random);
+  return resolveSystemPalette(prefersDark);
 }
 
 /** The hidden SVG filter the hand-inked button frames use. Mounted once per stage. */
