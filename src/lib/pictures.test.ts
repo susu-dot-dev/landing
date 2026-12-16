@@ -10,9 +10,11 @@ import {
   MAX_MONOGRAM_RUNES,
   MAX_PICTURE_UPLOAD_BYTES,
   MONOGRAM_THEMES,
+  monogramPictureUrl,
   normalizeMonogramText,
   PICTURE_ERROR_MESSAGES,
   parsePicture,
+  spritePictureUrl,
   suggestMonogramText,
   validatePictureFile,
 } from "./pictures";
@@ -29,16 +31,28 @@ describe("pictures helpers", () => {
     }
   });
 
-  test("formatSpritePicture and parsePicture handle sprites", () => {
+  test("formatSpritePicture, spritePictureUrl, and parsePicture handle sprites", () => {
     expect(formatSpritePicture("courier")).toBe("sprite:courier");
-    expect(parsePicture("sprite:courier")).toEqual({ kind: "sprite", variant: "courier" });
+    expect(spritePictureUrl("courier")).toBe("/picture/sprite?variant=courier");
+    expect(parsePicture("sprite:courier")).toEqual({
+      kind: "sprite",
+      variant: "courier",
+      url: "/picture/sprite?variant=courier",
+    });
+    expect(parsePicture("https://auth.susu.dev/picture/sprite?variant=sari")).toEqual({
+      kind: "sprite",
+      variant: "sari",
+      url: "https://auth.susu.dev/picture/sprite?variant=sari",
+    });
+    expect(parsePicture("/picture/sprite?variant=unknown")).toEqual({ kind: "none" });
+    expect(parsePicture("/picture/sprite?variant=courier&extra=1")).toEqual({ kind: "none" });
     expect(parsePicture("sprite:unknown_soot")).toEqual({ kind: "none" });
     expect(parsePicture("")).toEqual({ kind: "none" });
     expect(parsePicture(null)).toEqual({ kind: "none" });
     expect(parsePicture(undefined)).toEqual({ kind: "none" });
   });
 
-  test("monogram formatting, normalization, and parsing", () => {
+  test("monogram formatting, normalization, URLs, and parsing", () => {
     expect(normalizeMonogramText("  ak ")).toBe("ak");
     expect(isValidMonogramText("AK")).toBe(true);
     expect(isValidMonogramText("123")).toBe(true);
@@ -48,12 +62,21 @@ describe("pictures helpers", () => {
 
     expect(formatMonogramPicture("indigo", " ak ")).toBe("monogram:indigo:ak");
     expect(formatMonogramPicture("indigo", "toolong")).toBeNull();
+    expect(monogramPictureUrl("indigo", "AK")).toBe("/picture/monogram?text=AK&theme=indigo");
 
     expect(parsePicture("monogram:indigo:AK")).toEqual({
       kind: "monogram",
       theme: "indigo",
       rawTheme: "indigo",
       text: "AK",
+      url: "/picture/monogram?text=AK&theme=indigo",
+    });
+    expect(parsePicture("https://auth.susu.dev/picture/monogram?text=AK&theme=indigo")).toEqual({
+      kind: "monogram",
+      theme: "indigo",
+      rawTheme: "indigo",
+      text: "AK",
+      url: "https://auth.susu.dev/picture/monogram?text=AK&theme=indigo",
     });
     // Unknown valid theme token falls back deterministically to a curated theme.
     const customTheme = parsePicture("monogram:cobalt:CL");
@@ -61,6 +84,7 @@ describe("pictures helpers", () => {
     if (customTheme.kind === "monogram") {
       expect(customTheme.rawTheme).toBe("cobalt");
       expect(customTheme.text).toBe("CL");
+      expect(customTheme.url).toBe("/picture/monogram?text=CL&theme=cobalt");
     }
 
     // Invalid monogram shapes return none.
@@ -69,6 +93,8 @@ describe("pictures helpers", () => {
     expect(parsePicture("monogram:bad theme:AK")).toEqual({ kind: "none" });
     expect(parsePicture("monogram:indigo:TOOLONG")).toEqual({ kind: "none" });
     expect(parsePicture("monogram:indigo:e\u0301")).toEqual({ kind: "none" });
+    expect(parsePicture("/picture/monogram?theme=indigo")).toEqual({ kind: "none" });
+    expect(parsePicture("/picture/monogram?theme=indigo&text=TOOLONG")).toEqual({ kind: "none" });
   });
 
   test("suggestMonogramText derives 1-2 uppercase initials or falls back to SU", () => {
@@ -94,6 +120,10 @@ describe("pictures helpers", () => {
     expect(parsePicture("http://localhost:8787/custom/img")).toEqual({
       kind: "upload",
       url: "http://localhost:8787/custom/img",
+    });
+    expect(parsePicture("https://cdn.example.com/picture/sprite?variant=custom")).toEqual({
+      kind: "upload",
+      url: "https://cdn.example.com/picture/sprite?variant=custom",
     });
     expect(parsePicture("javascript:alert(1)")).toEqual({ kind: "none" });
     expect(parsePicture("ftp://example.com/pic.png")).toEqual({ kind: "none" });

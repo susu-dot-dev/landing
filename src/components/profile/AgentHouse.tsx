@@ -328,7 +328,6 @@ export function AgentHouse({
         <span className="house-agent-shadow" aria-hidden="true" />
         <PictureAvatar
           picture={agent.picture}
-          palette={palette}
           fallbackName={agent.name}
           size={compact ? "sm" : "md"}
           className="house-agent-sprite"
@@ -368,7 +367,7 @@ export function AgentHouse({
               <span className="profile-divider" aria-hidden="true" />
               <span className="profile-identity">
                 {userPicture ? (
-                  <PictureAvatar picture={userPicture} palette={palette} size="xs" />
+                  <PictureAvatar picture={userPicture} size="xs" />
                 ) : (
                   <span className="profile-identity-dot" aria-hidden="true" />
                 )}
@@ -621,7 +620,6 @@ export function AgentHouse({
           sandboxName={
             selectedAgent.sandboxId ? sandboxNameById.get(selectedAgent.sandboxId) : undefined
           }
-          palette={palette}
           onClose={() => setSelectedAgentId(null)}
           onAgentUpdated={(updated) => onAgentUpdated?.(updated)}
           onUnauthenticated={onUnauthenticated}
@@ -630,7 +628,6 @@ export function AgentHouse({
 
       <CreateAgentDialog
         open={createOpen}
-        palette={palette}
         sandboxes={sandboxes}
         initialSandboxId={createSandboxId}
         onClose={() => setCreateOpen(false)}

@@ -1,5 +1,4 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
-import type { PaletteKey } from "@/components/landing/types";
 import { PICTURE_LIBRARY_ERROR_MESSAGES } from "@/lib/pictureLibrary";
 import {
   isValidName,
@@ -15,7 +14,6 @@ export interface ProfileInspectorProps {
   name: string | null;
   email: string | null;
   picture: string | null;
-  palette: PaletteKey;
   initialEditing?: boolean;
   onClose: () => void;
   onDoneEditing?: () => void;
@@ -28,7 +26,6 @@ export function ProfileInspector({
   name,
   email,
   picture,
-  palette,
   initialEditing = false,
   onClose,
   onDoneEditing,
@@ -211,7 +208,6 @@ export function ProfileInspector({
             <PictureAvatar
               picture={previewPicture}
               previewSrc={previewSrc}
-              palette={palette}
               fallbackName={editing ? draftName || name : name}
               size="lg"
               imgClassName="landing-dialog-soot-img"
@@ -270,7 +266,6 @@ export function ProfileInspector({
                 <legend className="landing-field-label">Picture</legend>
                 <PicturePicker
                   initialPicture={picture}
-                  palette={palette}
                   nameHint={draftName}
                   disabled={waiting}
                   onSelectionChange={(next) => {

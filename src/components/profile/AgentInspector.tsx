@@ -1,5 +1,4 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
-import type { PaletteKey } from "@/components/landing/types";
 import {
   AGENT_ERROR_MESSAGES,
   type Agent,
@@ -19,7 +18,6 @@ import { PicturePicker, type PictureSelection, resolvePictureSelection } from ".
 export interface AgentInspectorProps {
   agent: Agent;
   sandboxName?: string;
-  palette: PaletteKey;
   onClose: () => void;
   onAgentUpdated: (updated: Agent) => void;
   onUnauthenticated: () => void;
@@ -30,7 +28,6 @@ type AgentAction = "view" | "edit" | "delete";
 export function AgentInspector({
   agent,
   sandboxName,
-  palette,
   onClose,
   onAgentUpdated,
   onUnauthenticated,
@@ -234,7 +231,6 @@ export function AgentInspector({
             <PictureAvatar
               picture={previewPicture}
               previewSrc={previewSrc}
-              palette={palette}
               fallbackName={action === "edit" ? draftName || agent.name : agent.name}
               size="lg"
               imgClassName="landing-dialog-soot-img"
@@ -379,7 +375,6 @@ export function AgentInspector({
                 <legend className="landing-field-label">Picture</legend>
                 <PicturePicker
                   initialPicture={agent.picture}
-                  palette={palette}
                   nameHint={draftName}
                   disabled={waiting}
                   onSelectionChange={(next) => {

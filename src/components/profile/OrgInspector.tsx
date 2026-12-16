@@ -1,5 +1,4 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
-import type { PaletteKey } from "@/components/landing/types";
 import { runWithApproval } from "@/lib/approvals";
 import {
   isValidOrgName,
@@ -24,7 +23,6 @@ export interface OrgInspectorProps {
   orgName: string;
   currentUserId: string | null;
   viewerCanAdminister: boolean;
-  palette: PaletteKey;
   onClose: () => void;
   onOrgUpdated: (updated: Org) => void;
   onMemberUpdated: (updated: OrgMember) => void;
@@ -40,7 +38,6 @@ export function OrgInspector({
   orgName,
   currentUserId,
   viewerCanAdminister,
-  palette,
   onClose,
   onOrgUpdated,
   onMemberUpdated,
@@ -191,7 +188,6 @@ export function OrgInspector({
             <div className="landing-dialog-soot" aria-hidden="true">
               <PictureAvatar
                 picture={member.picture}
-                palette={palette}
                 fallbackName={member.name}
                 size="lg"
                 imgClassName="landing-dialog-soot-img"

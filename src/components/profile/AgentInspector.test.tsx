@@ -84,7 +84,6 @@ test("displays agent details, toggles permissions, handles edit validation/succe
   render(
     <AgentInspector
       agent={makeAgent()}
-      palette="sumi"
       onClose={onClose}
       onAgentUpdated={onAgentUpdated}
       onUnauthenticated={onUnauthenticated}
@@ -150,7 +149,6 @@ test("handles sandboxed agents, empty permissions, revoked agents, delete confir
         picture: undefined,
       })}
       sandboxName="Staging"
-      palette="nocturne"
       onClose={rs.fn()}
       onAgentUpdated={onAgentUpdated}
       onUnauthenticated={onUnauthenticated}
@@ -200,7 +198,6 @@ test("handles sandboxed agents, empty permissions, revoked agents, delete confir
         revokedAt: 1700005000,
         picture: undefined,
       })}
-      palette="nocturne"
       onClose={rs.fn()}
       onAgentUpdated={onAgentUpdated}
       onUnauthenticated={onUnauthenticated}
@@ -215,7 +212,6 @@ test("handles sandboxed agents, empty permissions, revoked agents, delete confir
   rerender(
     <AgentInspector
       agent={makeAgent({ id: "ag-3", name: "Active Bot" })}
-      palette="sumi"
       onClose={rs.fn()}
       onAgentUpdated={onAgentUpdated}
       onUnauthenticated={onUnauthenticated}
@@ -240,7 +236,6 @@ test("delete confirm succeeds and invokes onAgentUpdated", async () => {
   render(
     <AgentInspector
       agent={makeAgent()}
-      palette="sumi"
       onClose={rs.fn()}
       onAgentUpdated={onAgentUpdated}
       onUnauthenticated={rs.fn()}
@@ -280,7 +275,6 @@ test("edits, selects library photo, and removes agent picture with error and no-
   render(
     <AgentInspector
       agent={makeAgent()}
-      palette="sumi"
       onClose={rs.fn()}
       onAgentUpdated={onAgentUpdated}
       onUnauthenticated={rs.fn()}
@@ -334,7 +328,6 @@ test("edits, selects library photo, and removes agent picture with error and no-
   const v2 = render(
     <AgentInspector
       agent={makeAgent({ id: "ag-nopic", picture: undefined })}
-      palette="sumi"
       onClose={rs.fn()}
       onAgentUpdated={onAgentUpdated}
       onUnauthenticated={rs.fn()}
@@ -381,7 +374,6 @@ test("handles staged photo upload failure and staged delete-only save on agent",
   const v1 = render(
     <AgentInspector
       agent={makeAgent()}
-      palette="sumi"
       onClose={rs.fn()}
       onAgentUpdated={rs.fn()}
       onUnauthenticated={onUnauthenticated}
@@ -402,7 +394,6 @@ test("handles staged photo upload failure and staged delete-only save on agent",
   const v2 = render(
     <AgentInspector
       agent={makeAgent()}
-      palette="sumi"
       onClose={rs.fn()}
       onAgentUpdated={rs.fn()}
       onUnauthenticated={rs.fn()}
@@ -421,7 +412,6 @@ test("handles staged photo upload failure and staged delete-only save on agent",
   const v3 = render(
     <AgentInspector
       agent={makeAgent()}
-      palette="sumi"
       onClose={rs.fn()}
       onAgentUpdated={rs.fn()}
       onUnauthenticated={rs.fn()}
@@ -444,7 +434,6 @@ test("handles staged photo upload failure and staged delete-only save on agent",
   const v4 = render(
     <AgentInspector
       agent={makeAgent()}
-      palette="sumi"
       onClose={rs.fn()}
       onAgentUpdated={rs.fn()}
       onUnauthenticated={rs.fn()}

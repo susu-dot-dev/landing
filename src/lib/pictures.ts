@@ -1,5 +1,6 @@
 import type { SootVariant } from "@/components/landing/InkStage";
 import { isSootVariant } from "./agentPermissions";
+import { apiUrl } from "./api";
 
 export const MAX_PICTURE_UPLOAD_BYTES = 1_048_576;
 export const MAX_MONOGRAM_RUNES = 3;
@@ -92,8 +93,8 @@ export const KNOWN_PICTURE_ERROR_CODES: ReadonlySet<string> = new Set(
 
 export type ParsedPicture =
   | { kind: "none" }
-  | { kind: "sprite"; variant: SootVariant }
-  | { kind: "monogram"; theme: MonogramThemeId; rawTheme: string; text: string }
+  | { kind: "sprite"; variant: SootVariant; url: string }
+  | { kind: "monogram"; theme: MonogramThemeId; rawTheme: string; text: string; url: string }
   | { kind: "upload"; url: string; smallUrl?: string };
 
 const THEME_TOKEN_PATTERN = /^[a-z0-9_-]{1,32}$/;
@@ -130,11 +131,22 @@ export function formatSpritePicture(variant: SootVariant): string {
   return `sprite:${variant}`;
 }
 
+/** Formats the `authsu` image URL for a sprite variant. */
+export function spritePictureUrl(variant: SootVariant): string {
+  return apiUrl(`/picture/sprite?variant=${encodeURIComponent(variant)}`);
+}
+
 /** Formats a `monogram:<theme>:<text>` descriptor, or returns `null` when text is invalid. */
 export function formatMonogramPicture(theme: MonogramThemeId, text: string): string | null {
   const normalized = normalizeMonogramText(text);
   if (!isValidMonogramText(normalized)) return null;
   return `monogram:${theme}:${normalized}`;
+}
+
+/** Formats the `authsu` image URL for a monogram theme and text. */
+export function monogramPictureUrl(theme: string, text: string): string {
+  const query = new URLSearchParams({ text, theme });
+  return apiUrl(`/picture/monogram?${query.toString()}`);
 }
 
 /** Suggests 1–2 uppercase initials from a display name, falling back to `"SU"`. */
@@ -169,42 +181,85 @@ function deriveSmallUploadUrl(url: string): string | undefined {
   return undefined;
 }
 
-/** Parses a stored descriptor (`sprite:...`, `monogram:...`) or public upload URL. */
+function parseMonogramParts(
+  rawTheme: string,
+  rawText: string,
+): { theme: MonogramThemeId; rawTheme: string; text: string } | null {
+  const text = rawText.normalize("NFC");
+  if (
+    !THEME_TOKEN_PATTERN.test(rawTheme) ||
+    text !== rawText ||
+    !MONOGRAM_TEXT_PATTERN.test(text)
+  ) {
+    return null;
+  }
+  return {
+    theme: resolveThemeId(rawTheme),
+    rawTheme,
+    text,
+  };
+}
+
+/** Parses a stored descriptor (`sprite:...`, `monogram:...`) or public picture URL. */
 export function parsePicture(value: string | null | undefined): ParsedPicture {
   if (typeof value !== "string" || value === "") return { kind: "none" };
 
   if (value.startsWith("sprite:")) {
     const variant = value.slice("sprite:".length);
-    return isSootVariant(variant) ? { kind: "sprite", variant } : { kind: "none" };
+    return isSootVariant(variant)
+      ? { kind: "sprite", variant, url: spritePictureUrl(variant) }
+      : { kind: "none" };
   }
 
   if (value.startsWith("monogram:")) {
     const rest = value.slice("monogram:".length);
     const sep = rest.indexOf(":");
     if (sep <= 0) return { kind: "none" };
-    const rawTheme = rest.slice(0, sep);
-    const rawText = rest.slice(sep + 1);
-    const text = rawText.normalize("NFC");
-    if (
-      !THEME_TOKEN_PATTERN.test(rawTheme) ||
-      text !== rawText ||
-      !MONOGRAM_TEXT_PATTERN.test(text)
-    ) {
-      return { kind: "none" };
-    }
+    const parts = parseMonogramParts(rest.slice(0, sep), rest.slice(sep + 1));
+    if (!parts) return { kind: "none" };
     return {
       kind: "monogram",
-      theme: resolveThemeId(rawTheme),
-      rawTheme,
-      text,
+      ...parts,
+      url: monogramPictureUrl(parts.rawTheme, parts.text),
     };
   }
 
   if (isSafePictureUrl(value)) {
-    const smallUrl = deriveSmallUploadUrl(value);
+    const resolvedUrl = value.startsWith("/picture/") ? apiUrl(value) : value;
+    const parsedUrl = new URL(value, "http://localhost");
+    const isAuthsuPicturePath =
+      value.startsWith("/picture/") || parsedUrl.origin === "https://auth.susu.dev";
+
+    if (isAuthsuPicturePath && parsedUrl.pathname === "/picture/sprite") {
+      const variants = parsedUrl.searchParams.getAll("variant");
+      if (variants.length === 1 && Array.from(parsedUrl.searchParams.keys()).length === 1) {
+        const variant = variants[0] as string;
+        if (isSootVariant(variant)) {
+          return { kind: "sprite", variant, url: resolvedUrl };
+        }
+      }
+      return { kind: "none" };
+    }
+    if (isAuthsuPicturePath && parsedUrl.pathname === "/picture/monogram") {
+      const themes = parsedUrl.searchParams.getAll("theme");
+      const texts = parsedUrl.searchParams.getAll("text");
+      if (
+        themes.length === 1 &&
+        texts.length === 1 &&
+        Array.from(parsedUrl.searchParams.keys()).length === 2
+      ) {
+        const parts = parseMonogramParts(themes[0] as string, texts[0] as string);
+        if (parts) {
+          return { kind: "monogram", ...parts, url: resolvedUrl };
+        }
+      }
+      return { kind: "none" };
+    }
+
+    const smallUrl = deriveSmallUploadUrl(resolvedUrl);
     return smallUrl === undefined
-      ? { kind: "upload", url: value }
-      : { kind: "upload", url: value, smallUrl };
+      ? { kind: "upload", url: resolvedUrl }
+      : { kind: "upload", url: resolvedUrl, smallUrl };
   }
 
   return { kind: "none" };

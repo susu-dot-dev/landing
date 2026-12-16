@@ -79,7 +79,6 @@ test("inspects member, promotes/demotes, revokes, handles errors, and closes on 
       orgName="Acme Studio"
       currentUserId="u-1"
       viewerCanAdminister={true}
-      palette="sumi"
       onClose={onClose}
       onOrgUpdated={rs.fn()}
       onMemberUpdated={onMemberUpdated}
@@ -114,7 +113,6 @@ test("inspects member, promotes/demotes, revokes, handles errors, and closes on 
       orgName="Acme Studio"
       currentUserId="u-1"
       viewerCanAdminister={true}
-      palette="twilight"
       onClose={onClose}
       onOrgUpdated={rs.fn()}
       onMemberUpdated={onMemberUpdated}
@@ -136,7 +134,6 @@ test("inspects member, promotes/demotes, revokes, handles errors, and closes on 
       orgName="Acme Studio"
       currentUserId="u-1"
       viewerCanAdminister={true}
-      palette="nocturne"
       onClose={onClose}
       onOrgUpdated={rs.fn()}
       onMemberUpdated={onMemberUpdated}
@@ -165,7 +162,6 @@ test("inspects and renames organization and ignores async results after unmount"
       orgName="Acme Studio"
       currentUserId="u-1"
       viewerCanAdminister={true}
-      palette="sumi"
       onClose={rs.fn()}
       onOrgUpdated={onOrgUpdated}
       onMemberUpdated={rs.fn()}
@@ -208,7 +204,6 @@ test("inspects and renames organization and ignores async results after unmount"
       orgName="Acme Studio"
       currentUserId="u-1"
       viewerCanAdminister={true}
-      palette="sumi"
       onClose={onClose}
       onOrgUpdated={rs.fn()}
       onMemberUpdated={rs.fn()}
@@ -236,7 +231,6 @@ test("inspects and renames organization and ignores async results after unmount"
       orgName="Acme Studio"
       currentUserId="u-1"
       viewerCanAdminister={true}
-      palette="sumi"
       onClose={rs.fn()}
       onOrgUpdated={rs.fn()}
       onMemberUpdated={rs.fn()}
@@ -256,7 +250,6 @@ test("inspects and renames organization and ignores async results after unmount"
       orgName="Acme Studio"
       currentUserId="u-1"
       viewerCanAdminister={true}
-      palette="sumi"
       onClose={rs.fn()}
       onOrgUpdated={rs.fn()}
       onMemberUpdated={rs.fn()}
@@ -279,7 +272,6 @@ test("inspects and renames organization and ignores async results after unmount"
       orgName="Acme Studio"
       currentUserId="u-1"
       viewerCanAdminister={false}
-      palette="sumi"
       onClose={rs.fn()}
       onOrgUpdated={rs.fn()}
       onMemberUpdated={rs.fn()}

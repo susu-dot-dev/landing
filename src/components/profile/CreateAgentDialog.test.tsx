@@ -230,7 +230,6 @@ test("handles API errors, unauthenticated callback, in-flight guard, dialog dism
   const { container, unmount } = render(
     <CreateAgentDialog
       open
-      palette="nocturne"
       onClose={onClose}
       onCreated={rs.fn()}
       onUnauthenticated={onUnauthenticated}
