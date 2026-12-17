@@ -189,19 +189,30 @@ test("pickNextPalette cycles randomly without repeating the previous palette and
   }
 });
 
-test("resolveInitialPalette honors explicit prop, then ?theme= query, then boot dataset, then pickNextPalette", () => {
-  expect(resolveInitialPalette("nocturne", undefined, "?theme=sumi")).toBe("nocturne");
+test("resolveInitialPalette honors explicit prop, then ?theme= query, then boot dataset, then system color scheme", () => {
+  expect(resolveInitialPalette("nocturne", false, "?theme=sumi")).toBe("nocturne");
 
   document.documentElement.dataset.palette = "twilight";
-  expect(resolveInitialPalette(undefined, undefined, "?theme=nocturne")).toBe("nocturne");
+  expect(resolveInitialPalette(undefined, false, "?theme=nocturne")).toBe("nocturne");
   expect(document.documentElement.dataset.palette).toBeUndefined();
 
   document.documentElement.dataset.palette = "twilight";
-  expect(resolveInitialPalette(undefined, undefined, "?theme=invalid")).toBe("twilight");
+  expect(resolveInitialPalette(undefined, false, "?theme=invalid")).toBe("twilight");
   expect(document.documentElement.dataset.palette).toBeUndefined();
 
   document.documentElement.dataset.palette = "invalid";
-  expect(resolveInitialPalette(undefined, () => 0, "")).toBe("sumi");
+  expect(resolveInitialPalette(undefined, false, "")).toBe("sumi");
+  expect(resolveInitialPalette(undefined, true, "")).toBe("nocturne");
+
+  const darkMock = mockReducedMotion(true);
+  restoreMediaQuery = darkMock.restore;
+  expect(resolveInitialPalette(undefined, undefined, "")).toBe("nocturne");
+  darkMock.restore();
+  restoreMediaQuery = null;
+
+  const lightMock = mockReducedMotion(false);
+  restoreMediaQuery = lightMock.restore;
+  expect(resolveInitialPalette(undefined, undefined, "")).toBe("sumi");
 });
 
 test("LandingStage supports keyboard navigation, lettering replay, and dialog pause/resume", async () => {
