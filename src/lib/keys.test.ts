@@ -20,6 +20,24 @@ import {
   revokeKey,
   USER_KEY_SCOPES,
 } from "./keys";
+import * as actualSeal from "./seal" with { rstest: "importActual" };
+
+const sealMocks = rs.hoisted(() => ({
+  generateSealingKey: rs.fn(),
+}));
+
+rs.mock("./seal", () => ({
+  ...actualSeal,
+  generateSealingKey: sealMocks.generateSealingKey,
+}));
+
+const MOCK_PUBLIC_KEY = "ASHaJ7IYYBhHNglN_rXB0chDuwP0kL8octnoxGMB1pA2";
+
+function stubSealingKey(openResult: string | null = "susu_key_secret") {
+  const open = rs.fn().mockResolvedValue(openResult);
+  sealMocks.generateSealingKey.mockResolvedValue({ publicKey: MOCK_PUBLIC_KEY, open });
+  return { open };
+}
 
 const json = (status: number, body?: unknown) => new Response(JSON.stringify(body), { status });
 
@@ -46,6 +64,7 @@ const sampleKey = (overrides: Partial<ApiKey> = {}): ApiKey => ({
 
 afterEach(() => {
   rs.unstubAllGlobals();
+  sealMocks.generateSealingKey.mockReset();
 });
 
 test("exports expected defaults, scopes, and error messages", () => {
@@ -208,9 +227,10 @@ describe("listKeys", () => {
 });
 
 describe("createKey", () => {
-  test("posts name, optional scopes, and optional lifetimeDays with credentials", async () => {
+  test("posts name, publicKey, optional scopes, and optional lifetimeDays and opens sealed token", async () => {
+    const { open } = stubSealingKey("susu_key_secret");
     const created: CreatedApiKey = { ...sampleKey(), token: "susu_key_secret" };
-    const { calls, fetchFn } = fetcher(json(201, created));
+    const { calls, fetchFn } = fetcher(json(201, { ...sampleKey(), sealed: "sealed_blob" }));
     expect(
       await createKey({ name: "  CI deploy  ", scopes: ["key:read"], lifetimeDays: 30 }, fetchFn),
     ).toEqual({ ok: true, data: created });
@@ -220,24 +240,45 @@ describe("createKey", () => {
     expect(calls[0]?.init?.credentials).toBe("include");
     expect(JSON.parse(calls[0]?.init?.body as string)).toEqual({
       name: "CI deploy",
+      publicKey: MOCK_PUBLIC_KEY,
       scopes: ["key:read"],
       lifetimeDays: 30,
     });
+    expect(open).toHaveBeenCalledWith("sealed_blob");
   });
 
-  test("omits optional fields when not provided and validates 201 payload", async () => {
+  test("omits optional fields when not provided, validates 201 payload, and fails on sealing errors", async () => {
+    stubSealingKey("susu_key_secret");
     const created: CreatedApiKey = { ...sampleKey(), token: "susu_key_secret" };
-    const { calls, fetchFn } = fetcher(json(201, created));
+    const { calls, fetchFn } = fetcher(json(201, { ...sampleKey(), sealed: "sealed_blob" }));
     expect(await createKey({ name: "Minimal" }, fetchFn)).toEqual({ ok: true, data: created });
-    expect(JSON.parse(calls[0]?.init?.body as string)).toEqual({ name: "Minimal" });
+    expect(JSON.parse(calls[0]?.init?.body as string)).toEqual({
+      name: "Minimal",
+      publicKey: MOCK_PUBLIC_KEY,
+    });
 
     expect(await createKey({ name: "Bad" }, fetcher(json(201, { id: "k1" })).fetchFn)).toEqual({
       ok: false,
       code: "unknown",
     });
+
+    sealMocks.generateSealingKey.mockResolvedValueOnce(null);
+    expect(await createKey({ name: "NoCrypto" }, fetchFn)).toEqual({
+      ok: false,
+      code: "key_issue_failed",
+    });
+
+    stubSealingKey(null);
+    expect(
+      await createKey(
+        { name: "BadSeal" },
+        fetcher(json(201, { ...sampleKey(), sealed: "corrupt" })).fetchFn,
+      ),
+    ).toEqual({ ok: false, code: "key_issue_failed" });
   });
 
   test("classifies server errors from nested error.code or top-level code", async () => {
+    stubSealingKey("tok");
     const err = (status: number, body: unknown) =>
       createKey({ name: "Test" }, fetcher(json(status, body)).fetchFn);
 
@@ -265,6 +306,14 @@ describe("createKey", () => {
       ok: false,
       code: "invalid_scope",
     });
+    expect(await err(400, { error: { code: "public_key_required" } })).toEqual({
+      ok: false,
+      code: "public_key_required",
+    });
+    expect(await err(400, { error: { code: "invalid_public_key" } })).toEqual({
+      ok: false,
+      code: "invalid_public_key",
+    });
     expect(await err(503, {})).toEqual({ ok: false, code: "unavailable" });
     expect(await err(400, { error: { code: "something_else" } })).toEqual({
       ok: false,
@@ -290,7 +339,7 @@ describe("createKey", () => {
       approvalId: "apr_k1",
     });
 
-    rs.stubGlobal("fetch", async () => json(201, { ...sampleKey(), token: "tok" }));
+    rs.stubGlobal("fetch", async () => json(201, { ...sampleKey(), sealed: "sealed_tok" }));
     expect((await createKey({ name: "Global" })).ok).toBe(true);
     expect(keyScopeLabel("key:read")).toBe("Read API keys");
     expect(keyScopeLabel("custom:scope")).toBe("custom:scope");
