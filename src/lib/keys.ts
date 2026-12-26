@@ -1,5 +1,6 @@
 import { apiUrl } from "./api";
 import { extractApprovalNeededId } from "./approvals";
+import { generateSealingKey } from "./seal";
 
 /**
  * Client for authsu's user API key endpoints (`/api/key`).
@@ -223,6 +224,8 @@ export type KeyErrorCode =
   | "invalid_key_name"
   | "invalid_key_lifetime"
   | "invalid_scope"
+  | "public_key_required"
+  | "invalid_public_key"
   | "unavailable"
   | "network"
   | "unknown";
@@ -238,6 +241,8 @@ export const KEY_ERROR_MESSAGES: Record<KeyErrorCode, string> = {
   invalid_key_name: "Please enter a shorter, plain key name without invisible characters.",
   invalid_key_lifetime: "Choose an expiration between 1 and 365 days.",
   invalid_scope: "One or more selected scopes aren't valid.",
+  public_key_required: "Your browser couldn't prepare a sealing key. Please try again.",
+  invalid_public_key: "Your browser couldn't prepare a valid sealing key. Please try again.",
   unavailable: "API key management isn't available right now. Please try again in a moment.",
   network: "Can't reach the server. Check your connection and try again.",
   unknown: "Something went wrong. Please try again.",
@@ -270,6 +275,8 @@ const KNOWN_SERVER_ERROR_CODES = new Set<KeyErrorCode>([
   "invalid_key_name",
   "invalid_key_lifetime",
   "invalid_scope",
+  "public_key_required",
+  "invalid_public_key",
 ]);
 
 function classifyKeyError(status: number, code: string | undefined): KeyErrorCode {
@@ -372,8 +379,19 @@ export async function createKey(
   input: { name: string; scopes?: string[]; lifetimeDays?: number },
   fetchFn: typeof fetch = (...args) => fetch(...args),
 ): Promise<KeyResult<CreatedApiKey>> {
-  const payload: { name: string; scopes?: string[]; lifetimeDays?: number } = {
+  const sealingKey = await generateSealingKey();
+  if (!sealingKey) {
+    return { ok: false, code: "key_issue_failed" };
+  }
+
+  const payload: {
+    name: string;
+    scopes?: string[];
+    lifetimeDays?: number;
+    publicKey: string;
+  } = {
     name: input.name.trim(),
+    publicKey: sealingKey.publicKey,
   };
   if (input.scopes !== undefined) payload.scopes = input.scopes;
   if (input.lifetimeDays !== undefined) payload.lifetimeDays = input.lifetimeDays;
@@ -382,10 +400,15 @@ export async function createKey(
   if (result.kind === "error") return toKeyFailure(result);
 
   const body = result.body;
-  if (!isObject(body) || typeof body.id !== "string" || typeof body.token !== "string") {
+  if (!isObject(body) || typeof body.id !== "string" || typeof body.sealed !== "string") {
     return { ok: false, code: "unknown" };
   }
-  return { ok: true, data: body as unknown as CreatedApiKey };
+  const token = await sealingKey.open(body.sealed);
+  if (token === null) {
+    return { ok: false, code: "key_issue_failed" };
+  }
+  const { sealed: _sealed, ...rest } = body;
+  return { ok: true, data: { ...(rest as unknown as ApiKey), token } };
 }
 
 /** PATCH /api/key/{id} */

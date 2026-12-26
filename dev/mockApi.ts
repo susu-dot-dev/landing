@@ -1,5 +1,89 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
+/** Seals a mock secret using RFC 9180 HPKE Base mode (X25519 / HKDF-SHA256 / AES-128-GCM). */
+async function sealMockSecret(rawPublicKey: Uint8Array, plaintext: string): Promise<string> {
+  const subtle = globalThis.crypto.subtle;
+  const encoder = new TextEncoder();
+  const hpkeVersion = encoder.encode("HPKE-v1");
+  const kemSuiteId = new Uint8Array([0x4b, 0x45, 0x4d, 0x00, 0x20]);
+  const hpkeSuiteId = new Uint8Array([0x48, 0x50, 0x4b, 0x45, 0x00, 0x20, 0x00, 0x01, 0x00, 0x01]);
+  const empty = new Uint8Array(0);
+  const zeroSalt = new Uint8Array(32);
+
+  const concat = (...parts: Uint8Array[]): Uint8Array<ArrayBuffer> => {
+    const out = new Uint8Array(new ArrayBuffer(parts.reduce((sum, p) => sum + p.byteLength, 0)));
+    let offset = 0;
+    for (const part of parts) {
+      out.set(part, offset);
+      offset += part.byteLength;
+    }
+    return out;
+  };
+  const hmac = async (key: Uint8Array<ArrayBuffer>, data: Uint8Array<ArrayBuffer>) => {
+    const k = await subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, [
+      "sign",
+    ]);
+    return new Uint8Array(await subtle.sign("HMAC", k, data));
+  };
+  const extract = (salt: Uint8Array, suiteId: Uint8Array, label: string, ikm: Uint8Array) =>
+    hmac(
+      concat(salt.byteLength ? salt : zeroSalt),
+      concat(hpkeVersion, suiteId, encoder.encode(label), ikm),
+    );
+  const expand = async (
+    prk: Uint8Array<ArrayBuffer>,
+    suiteId: Uint8Array,
+    label: string,
+    info: Uint8Array,
+    len: number,
+  ) => {
+    const block = await hmac(
+      prk,
+      concat(
+        new Uint8Array([(len >> 8) & 0xff, len & 0xff]),
+        hpkeVersion,
+        suiteId,
+        encoder.encode(label),
+        info,
+        new Uint8Array([1]),
+      ),
+    );
+    return new Uint8Array(block.buffer.slice(0, len));
+  };
+
+  const pkR = concat(rawPublicKey);
+  const eph = (await subtle.generateKey({ name: "X25519" }, false, [
+    "deriveBits",
+  ])) as CryptoKeyPair;
+  const enc = new Uint8Array(await subtle.exportKey("raw", eph.publicKey));
+  const peer = await subtle.importKey("raw", pkR, "X25519", false, []);
+  const dh = new Uint8Array(
+    await subtle.deriveBits({ name: "X25519", public: peer }, eph.privateKey, 256),
+  );
+  const eaePrk = await extract(empty, kemSuiteId, "eae_prk", dh);
+  const sharedSecret = await expand(eaePrk, kemSuiteId, "shared_secret", concat(enc, pkR), 32);
+  const pskIdHash = await extract(empty, hpkeSuiteId, "psk_id_hash", empty);
+  const infoHash = await extract(
+    empty,
+    hpkeSuiteId,
+    "info_hash",
+    encoder.encode("authsu secret v1"),
+  );
+  const ctx = concat(new Uint8Array([0]), pskIdHash, infoHash);
+  const secret = await extract(sharedSecret, hpkeSuiteId, "secret", empty);
+  const key = await expand(secret, hpkeSuiteId, "key", ctx, 16);
+  const nonce = await expand(secret, hpkeSuiteId, "base_nonce", ctx, 12);
+  const aesKey = await subtle.importKey("raw", key, "AES-GCM", false, ["encrypt"]);
+  const ct = new Uint8Array(
+    await subtle.encrypt(
+      { name: "AES-GCM", iv: nonce, additionalData: empty },
+      aesKey,
+      encoder.encode(plaintext),
+    ),
+  );
+  return Buffer.from(concat(new Uint8Array([1]), enc, ct)).toString("base64url");
+}
+
 /**
  * Dev-only Connect middleware for `MOCK_API=1 pnpm dev`.
  *
@@ -878,7 +962,31 @@ export function mockApiMiddleware(
   }
 
   if (path === "/api/key" && method === "POST") {
-    void readJsonBody(req).then((body) => {
+    void readJsonBody(req).then(async (body) => {
+      if (typeof body.publicKey !== "string" || body.publicKey.length === 0) {
+        sendJson(res, 400, {
+          error: {
+            code: "public_key_required",
+            message: "publicKey is required: a secret is only sent sealed to a key",
+          },
+        });
+        return;
+      }
+      const recipient = Buffer.from(body.publicKey, "base64url");
+      if (recipient.length !== 33 || recipient[0] !== 1) {
+        sendJson(res, 400, {
+          error: {
+            code: "invalid_public_key",
+            message:
+              "publicKey must be exactly 44 base64url characters: the suite byte 1 and a 32-byte X25519 public key",
+          },
+        });
+        return;
+      }
+      const sealed = await sealMockSecret(
+        recipient.subarray(1),
+        "susu_key_mock_token_preview_only",
+      );
       const now = Math.floor(Date.now() / 1000);
       sendJson(res, 201, {
         id: `key_demo_${now}`,
@@ -887,7 +995,7 @@ export function mockApiMiddleware(
         status: "active",
         createdAt: now,
         expiresAt: now + 90 * 86400,
-        token: "susu_key_mock_token_preview_only",
+        sealed,
       });
     });
     return;
