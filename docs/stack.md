@@ -144,7 +144,7 @@ from nteract, and `components.json` is set up for `shadcn add`. Revisit (3) if w
   calls `auth.susu.dev` / `api.susu.dev` cross-origin with credentials, so
   authsu and the API need explicit CORS (`Allow-Origin` = the exact frontend
   origin, `Allow-Credentials: true`). That is not implemented in authsu yet
-  (it currently serves only `/healthz` and `GET /api/first-run`).
+  (it currently serves only `/healthz` and `POST /api/first-run`).
 
 ## Open decisions
 

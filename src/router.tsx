@@ -1,5 +1,6 @@
 import { createBrowserRouter, createMemoryRouter, type RouteObject } from "react-router";
 import { Approve } from "@/routes/Approve";
+import { FirstRun } from "@/routes/FirstRun";
 import { Home } from "@/routes/Home";
 import { Layout } from "@/routes/Layout";
 import { NotFound } from "@/routes/NotFound";
@@ -23,6 +24,7 @@ export const routes: RouteObject[] = [
       },
       { path: "approve", Component: Approve },
       { path: "approve/:approvalId", Component: Approve },
+      { path: "admin/first-run", Component: FirstRun },
       { path: "oauth/login", Component: OAuthLogin },
       { path: "oauth/consent", Component: OAuthConsent },
       { path: "oauth/error", Component: OAuthError },
