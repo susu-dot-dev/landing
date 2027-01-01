@@ -57,6 +57,11 @@ export const APP_SCOPES: readonly UserKeyScope[] = [
     description: "Change who a page is shared with.",
   },
   {
+    id: "pages:policy",
+    label: "Manage page policies",
+    description: "Manage policy rules for pages.",
+  },
+  {
     id: "mcp:read",
     label: "Read via MCP",
     description: "Read pages and context through MCP tools.",
@@ -106,6 +111,7 @@ const SHORT_LABELS: Readonly<Record<string, string>> = {
   "pages:read": "Read pages",
   "pages:write": "Edit pages",
   "pages:share": "Share pages",
+  "pages:policy": "Page policies",
   "mcp:read": "MCP read",
   "mcp:write": "MCP write",
   "sandbox:create": "Create sandboxes",
@@ -138,6 +144,11 @@ const SHORT_LABELS: Readonly<Record<string, string>> = {
   email: "Email address",
 };
 
+function groupForAppScope(id: string): AgentPermissionGroupId {
+  if (id === "pages:policy") return "advanced";
+  return "pages";
+}
+
 function groupForAuthScope(id: string): AgentPermissionGroupId {
   if (WORKSPACE_AUTH_SCOPES.has(id)) return "workspace";
   if (ORG_AUTH_SCOPES.has(id)) return "org";
@@ -154,7 +165,7 @@ export const AGENT_PERMISSIONS: readonly AgentPermission[] = [
       ...scope,
       shortLabel: SHORT_LABELS[scope.id] as string,
       target: "app",
-      group: "pages",
+      group: groupForAppScope(scope.id),
     }),
   ),
   ...AGENT_SCOPES.map(
