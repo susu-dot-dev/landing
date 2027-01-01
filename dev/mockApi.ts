@@ -1351,6 +1351,33 @@ export function mockApiMiddleware(
     return;
   }
 
+  if (path === "/api/first-run" && method === "POST") {
+    const mode = req.headers["x-mock-first-run"];
+    if (mode === "accepted") {
+      sendJson(res, 409, {
+        error: { code: "invitation_accepted", message: "first-run setup has already completed" },
+      });
+      return;
+    }
+    if (mode === "blocked") {
+      sendJson(res, 409, {
+        error: {
+          code: "first_run_blocked",
+          message: "first-run setup cannot finish with this database: wipe it and redeploy",
+        },
+      });
+      return;
+    }
+    if (mode === "missing") {
+      sendJson(res, 500, {
+        error: { code: "missing_secret", message: "FIRST_RUN_SECRET is missing or invalid" },
+      });
+      return;
+    }
+    sendJson(res, 200, { status: "invitation_pending" });
+    return;
+  }
+
   if (path === "/api/pre-register" && method === "POST") {
     void readJsonBody(req).then((body) => {
       const code = typeof body.invitationCode === "string" ? body.invitationCode : "";
