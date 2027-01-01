@@ -86,6 +86,7 @@ test("sprite and unified permission catalogs contain the expected defaults", () 
     "pages:read",
     "pages:write",
     "pages:share",
+    "pages:policy",
     "mcp:read",
     "mcp:write",
   ]);
@@ -136,6 +137,7 @@ test("permission helpers partition, combine, label, and diff permissions", () =>
 
   expect(resolveStandardPermissions(["pages:share", "profile"])).toContain("pages:share");
   expect(resolveStandardPermissions(["pages:share", "profile"])).not.toContain("profile");
+  expect(resolveStandardPermissions(["pages:policy"])).not.toContain("pages:policy");
   expect(resolveStandardPermissions(["key:create", "member:revoke", "grant:revoke"])).not.toContain(
     "key:create",
   );
